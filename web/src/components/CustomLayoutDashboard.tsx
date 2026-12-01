@@ -78,7 +78,6 @@ export function CustomLayoutDashboard({
   const surface = chartBgColor || (layout.surface ?? "#2a2a2a");
   const textColor = layout.textColor ?? "#ffffff";
 
-  // Compute row height dynamically to fill viewport height
   const maxRow = useMemo(() => {
     let max = 0;
     for (const p of layout.panels) {
@@ -88,49 +87,19 @@ export function CustomLayoutDashboard({
     return max;
   }, [layout.panels]);
 
-  // Fit all rows into viewport height (minus header ~60px and padding)
-  // On mobile, don't compress rows — allow scrolling instead
   const viewportH = typeof window !== "undefined" ? window.innerHeight - 80 : 800;
-  const isMobile = width > 0 && width < 480;
-  const rowHeight = isMobile
-    ? 60
-    : Math.max(30, Math.floor(viewportH / Math.max(maxRow, 1)));
+  const isCompact = width > 0 && width < 1200;
+  const rowHeight = Math.max(72, Math.floor(viewportH / Math.max(maxRow, 1)));
 
-  // On mobile, build a stacked layout: charts get full width (2 cols),
-  // text & gauge panels share a row (1 col each)
-  const initialLayout = useMemo(() => {
-    if (!isMobile) {
-      return layout.panels.map((p) => ({
-        i: p.id,
-        x: p.position.x,
-        y: p.position.y,
-        w: p.position.w,
-        h: p.position.h,
-        minW: 1,
-        minH: 1,
-      }));
-    }
-    // Mobile: compact layout
-    let y = 0;
-    const items: { i: string; x: number; y: number; w: number; h: number; minW: number; minH: number }[] = [];
-    // Group: text/gauge get h=1, charts get h=3
-    const smallPanels = layout.panels.filter((p) => p.type === "text" || p.type === "gauge");
-    const largePanels = layout.panels.filter((p) => p.type === "chart" || p.type === "image");
-    // Place small panels 2-per-row
-    for (let i = 0; i < smallPanels.length; i += 2) {
-      items.push({ i: smallPanels[i].id, x: 0, y, w: 1, h: 1, minW: 1, minH: 1 });
-      if (i + 1 < smallPanels.length) {
-        items.push({ i: smallPanels[i + 1].id, x: 1, y, w: 1, h: 1, minW: 1, minH: 1 });
-      }
-      y += 1;
-    }
-    // Place large panels full-width
-    for (const p of largePanels) {
-      items.push({ i: p.id, x: 0, y, w: 2, h: 3, minW: 1, minH: 1 });
-      y += 3;
-    }
-    return items;
-  }, [layout.panels, isMobile]);
+  const initialLayout = useMemo(() => layout.panels.map((p) => ({
+    i: p.id,
+    x: p.position.x,
+    y: p.position.y,
+    w: p.position.w,
+    h: p.position.h,
+    minW: 1,
+    minH: 1,
+  })), [layout.panels]);
 
   const handleLayoutChange = useCallback((newLayout: Layout) => {
     if (!onLayoutChange) return;
@@ -145,9 +114,35 @@ export function CustomLayoutDashboard({
   return (
     <div
       ref={containerRef as React.Ref<HTMLDivElement>}
-      style={{ background: bg, color: textColor, minHeight: isMobile ? "auto" : "100vh" }}
+      style={{ background: bg, color: textColor, minHeight: isCompact ? "auto" : "100vh" }}
     >
-      {width > 0 && (
+      {width > 0 && isCompact ? (
+        <div className="flex flex-col gap-1">
+          {layout.panels.map((panel) => (
+            <div key={panel.id} style={panel.type === "text"
+              ? { minHeight: 48 }
+              : { height: panel.type === "gauge" ? 150 : 220 }}>
+              <PanelRenderer
+                panel={panel}
+                layout={layout}
+                rows={rows}
+                events={events}
+                surface={surface}
+                textColor={textColor}
+                panelSettings={getOwnValue(panelSettings, panel.id)}
+                deviceColors={deviceColors ?? {}}
+                devices={layout.devices}
+                deviceLabels={layout.deviceLabels ?? layout.devices}
+                showEventLabels={showEventLabels}
+                textOverrides={textOverrides}
+                onTextEdit={onTextEdit}
+                onRemoveTextPanel={onRemoveTextPanel}
+                readOnly={readOnly}
+              />
+            </div>
+          ))}
+        </div>
+      ) : width > 0 && (
         <ResponsiveGridLayout
           width={width}
           className="layout"
@@ -155,9 +150,9 @@ export function CustomLayoutDashboard({
           breakpoints={{ lg: 996, md: 768, sm: 480 }}
           cols={{ lg: cols, md: Math.max(4, Math.floor(cols / 2)), sm: 2 }}
           rowHeight={rowHeight}
-          onLayoutChange={(isMobile || readOnly) ? undefined : handleLayoutChange}
-          dragConfig={{ handle: ".panel-drag-handle", enabled: !isMobile && !readOnly }}
-          resizeConfig={{ enabled: !isMobile && !readOnly, handles: ["se"] }}
+          onLayoutChange={readOnly ? undefined : handleLayoutChange}
+          dragConfig={{ handle: ".panel-drag-handle", enabled: !readOnly }}
+          resizeConfig={{ enabled: !readOnly, handles: ["se"] }}
           margin={[4, 4]}
         >
           {layout.panels.map((panel) => (
@@ -258,7 +253,7 @@ function PanelRenderer({
         return (
           <div className="group relative h-full">
             {chart}
-            <div className="absolute top-1 right-1 hidden group-hover:flex">
+            <div className="panel-controls absolute top-1 right-1 flex opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto">
               <button
                 onClick={(e) => { e.stopPropagation(); onRemoveTextPanel(panel.id); }}
                 className="px-1.5 py-0.5 rounded bg-rose-600/80 text-white text-[10px] hover:bg-rose-700"
@@ -375,7 +370,7 @@ function TextPanel({
     >
       {content}
       {onEdit && !readOnly && (
-        <div className="absolute top-0 right-0 flex gap-0.5 p-0.5 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto">
+        <div className="panel-controls absolute top-0 right-0 flex gap-0.5 p-0.5 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto">
           <button
             onClick={(e) => { e.stopPropagation(); setDraft(content); setEditing(true); }}
             className="px-1.5 py-0.5 rounded bg-indigo-600/80 text-white text-[10px] hover:bg-indigo-700"

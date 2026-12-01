@@ -1465,7 +1465,7 @@ function NormalTextPanel({ panel, overrideContent, onEdit, onRemove, chartBgColo
     >
       {content}
       {!readOnly && (
-        <div className="absolute top-1 right-1 flex gap-0.5 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto">
+        <div className="panel-controls absolute top-1 right-1 flex gap-0.5 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto">
           <button
             onClick={(e) => { e.stopPropagation(); setDraft(content); setEditing(true); }}
             className="px-1.5 py-0.5 rounded bg-indigo-600/80 text-white text-[10px] hover:bg-indigo-700"
@@ -1494,7 +1494,7 @@ function UserPanelWrapper({ panelId, onRemove, children }: {
   return (
     <div className="group relative h-full">
       {children}
-      <div className="absolute top-1 right-1 flex opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto">
+      <div className="panel-controls absolute top-1 right-1 flex opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto">
         <button
           onClick={(e) => { e.stopPropagation(); onRemove(panelId); }}
           className="px-1.5 py-0.5 rounded bg-rose-600/80 text-white text-[10px] hover:bg-rose-700"

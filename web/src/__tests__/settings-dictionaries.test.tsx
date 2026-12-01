@@ -11,11 +11,14 @@ import type { ChartPanelConfig, LayoutConfig } from "../layoutConfig";
 interface ChartProps {
   data: { datasets: { label: string; borderColor: string; backgroundColor: string }[] };
 }
-const { chart } = vi.hoisted(() => ({ chart: vi.fn((_props: ChartProps) => null) }));
+const { chart, containerWidth } = vi.hoisted(() => ({
+  chart: vi.fn((_props: ChartProps) => null),
+  containerWidth: { value: 1200 },
+}));
 vi.mock("react-chartjs-2", () => ({ Line: chart }));
 vi.mock("react-grid-layout", () => ({
   ResponsiveGridLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  useContainerWidth: () => ({ width: 1200, containerRef: null }),
+  useContainerWidth: () => ({ width: containerWidth.value, containerRef: null }),
 }));
 
 const reservedIds = ["toString", "constructor", "__proto__"];
@@ -62,9 +65,32 @@ afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
   chart.mockClear();
+  containerWidth.value = 1200;
 });
 
 describe("dashboard dictionaries with identifiers matching inherited object keys", () => {
+  it.each([390, 847, 1100])("stacks custom panels in configuration order at %spx without saving a layout", (width) => {
+    containerWidth.value = width;
+    const onLayoutChange = vi.fn();
+    const view = render(<CustomLayoutDashboard layout={{
+      sourceId: source.sourceId,
+      panels: [
+        { type: "text", id: "label", content: "Device label\nsecond line", position },
+        { type: "gauge", id: "gauge", title: "Battery", position },
+        { type: "chart", id: "chart", title: "Device chart", metric: "vwc_pct", position },
+        { type: "text", id: "next", content: "Next device", position },
+      ],
+    }} rows={[]} events={[]} onLayoutChange={onLayoutChange} />);
+    const content = view.container.querySelector(".flex.flex-col.gap-1")!;
+    expect(Array.from(content.children).map((child) => child.textContent)).toEqual([
+      expect.stringContaining("Device label"), expect.stringContaining("Battery"),
+      expect.stringContaining("Device chart"), expect.stringContaining("Next device"),
+    ]);
+    expect((content.children[0] as HTMLElement).style.height).toBe("");
+    expect((content.children[2] as HTMLElement).style.height).toBe("220px");
+    expect(onLayoutChange).not.toHaveBeenCalled();
+  });
+
   it.each(reservedIds)("keeps the original custom text for %s when no override is saved", (id) => {
     const view = render(<CustomLayoutDashboard
       layout={{ sourceId: source.sourceId, panels: [{ type: "text", id, content: "Original text", position }] }}
