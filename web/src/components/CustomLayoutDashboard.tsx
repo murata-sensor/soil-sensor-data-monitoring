@@ -263,6 +263,7 @@ function PanelRenderer({
                 onClick={(e) => { e.stopPropagation(); onRemoveTextPanel(panel.id); }}
                 className="px-1.5 py-0.5 rounded bg-rose-600/80 text-white text-[10px] hover:bg-rose-700"
                 title="削除"
+                aria-label="追加したグラフを削除"
               >✕</button>
             </div>
           </div>
@@ -374,11 +375,12 @@ function TextPanel({
     >
       {content}
       {onEdit && !readOnly && (
-        <div className="absolute top-0 right-0 hidden group-hover:flex gap-0.5 p-0.5">
+        <div className="absolute top-0 right-0 flex gap-0.5 p-0.5 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto">
           <button
             onClick={(e) => { e.stopPropagation(); setDraft(content); setEditing(true); }}
             className="px-1.5 py-0.5 rounded bg-indigo-600/80 text-white text-[10px] hover:bg-indigo-700"
             title="編集"
+            aria-label="テキストパネルを編集"
           >
             ✎
           </button>
@@ -387,6 +389,7 @@ function TextPanel({
               onClick={(e) => { e.stopPropagation(); onRemove(panel.id); }}
               className="px-1.5 py-0.5 rounded bg-rose-600/80 text-white text-[10px] hover:bg-rose-700"
               title="削除"
+              aria-label="テキストパネルを削除"
             >
               ✕
             </button>

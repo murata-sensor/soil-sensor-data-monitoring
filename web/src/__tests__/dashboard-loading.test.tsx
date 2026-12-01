@@ -19,14 +19,16 @@ const sources: SourceRow[] = ["first", "second", "denied"].map((id) => ({
   siteId: "synthetic-site", tz: "Asia/Tokyo", accessMode: "direct", enabled: true,
 }));
 
-function fixture(proxy = true, ftp = false) {
+function fixture(proxy = true, ftp = false, noAllowedSources = false) {
   vi.stubEnv("VITE_GAS_PROXY_URL", proxy ? "https://example.test/proxy" : "");
   localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify({ dateRange: { type: "all" } }));
+  useApp.getState().setSelectedSource(null);
   const list = sources.map((source, index) => ftp && index === 0
     ? { ...source, schemaType: "remote-ftp" as const, sheetName: "sensor_raw" } : source);
   const registry: api.RegistryData = {
     sources: list, users: [{ email, role: "viewer", enabled: true }],
-    acl: list.slice(0, 2).map((source) => ({ email, sourceId: source.sourceId, permission: "read" })),
+    acl: (noAllowedSources ? [] : list.slice(0, 2))
+      .map((source) => ({ email, sourceId: source.sourceId, permission: "read" })),
     theme: DEFAULT_THEME, layouts: [],
   };
   const loadRegistry = vi.spyOn(api, "loadAllRegistry").mockResolvedValue(registry);
@@ -52,6 +54,22 @@ afterEach(() => {
 });
 
 describe("dashboard loading without redundant source reads", () => {
+  it("explains when the selected date range contains no measurements", async () => {
+    const { view } = fixture();
+    const screen = view();
+    await settled();
+    expect(screen.getByRole("heading", { name: "表示期間に測定データがありません" })).toBeInTheDocument();
+  });
+
+  it("finishes loading and explains when no data sources are available", async () => {
+    const { view } = fixture(true, false, true);
+    const screen = view();
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "利用できるデータソースがありません" })).toBeInTheDocument();
+    });
+    expect(screen.container.querySelector('[aria-busy="true"]')).not.toBeInTheDocument();
+  });
+
   it("loads only the selected source after the proxy has authorized the registry", async () => {
     const { view, loadRegistry, preflight, data, events } = fixture();
     const screen = view();

@@ -426,7 +426,10 @@ export default function Dashboard() {
   const showPrecipitation = settings?.showPrecipitation ?? false;
   const showSunshine = settings?.showSunshine ?? false;
   const showEventLabels = settings?.showEventLabels ?? true;
-  const isInitialUnresolved = Boolean(user && rows === null && !selectedSourceId);
+  const isInitialUnresolved = Boolean(
+    user && rows === null && !selectedSourceId
+    && (settings === null || registryLoading || allowed.length > 0),
+  );
   const isResolvingSource = Boolean(user && !registryLoading && allowed.length > 0 && !selectedSourceId);
   const isSourceSelectedButUnresolved = Boolean(user && selectedSourceId && !selected);
   const isDataLoading = Boolean(
@@ -672,8 +675,9 @@ export default function Dashboard() {
           {/* 中央: データソース・表示期間・CSV */}
           <div className="flex min-w-0 items-center gap-2 flex-wrap justify-start xl:justify-center">
             <div className="flex items-center gap-2 min-w-0">
-              <label className="text-slate-600 shrink-0 text-xs sm:text-sm">データソース：</label>
+              <label htmlFor="dashboard-source" className="text-slate-600 shrink-0 text-xs sm:text-sm">データソース：</label>
               <select
+                id="dashboard-source"
                 value={selectedSourceId || ""}
                 onChange={(e) => {
                   setRows(null);
@@ -693,8 +697,9 @@ export default function Dashboard() {
             </div>
             {selected?.schemaType === "remote-ftp" && (
               <div className="flex items-center gap-1 min-w-0">
-                <label className="text-slate-600 shrink-0 text-xs sm:text-sm">シート：</label>
+                <label htmlFor="dashboard-sheet" className="text-slate-600 shrink-0 text-xs sm:text-sm">シート：</label>
                 <select
+                  id="dashboard-sheet"
                   value={ftpSheetName}
                   onChange={(e) => { setYearOverride(null); updateSettings({ ftpSheetName: e.target.value }); }}
                   className="border rounded px-2 py-1 bg-white text-xs sm:text-sm"
@@ -707,8 +712,9 @@ export default function Dashboard() {
             )}
             {(selected?.schemaType === "m5stack" || selected?.schemaType === "mechatrax") && (
               <div className="flex items-center gap-1 min-w-0">
-                <label className="text-slate-600 shrink-0 text-xs sm:text-sm">培地：</label>
+                <label htmlFor="dashboard-substrate" className="text-slate-600 shrink-0 text-xs sm:text-sm">培地：</label>
                 <select
+                  id="dashboard-substrate"
                   value={getOwnValue(settings?.substrateTypes, selected.sourceId) ?? "soil"}
                   onChange={(e) => {
                     const val = e.target.value as SubstrateType;
@@ -732,8 +738,9 @@ export default function Dashboard() {
               </div>
             )}
             <div className="flex items-center gap-2 flex-wrap">
-              <label className="text-slate-600 shrink-0 text-xs sm:text-sm">表示期間：</label>
+              <label htmlFor="dashboard-date-range" className="text-slate-600 shrink-0 text-xs sm:text-sm">表示期間：</label>
               <select
+                id="dashboard-date-range"
                 value={settings?.dateRange.type || "last7d"}
                 onChange={(e) => {
                   const type = e.target.value as DateRangeType;
@@ -748,14 +755,16 @@ export default function Dashboard() {
               </select>
               {settings?.dateRange.type === "custom" && (
                 <>
-                  <input type="date" className="border rounded px-1 py-0.5 text-xs"
+                  <label htmlFor="dashboard-date-start" className="sr-only">期間開始日</label>
+                  <input id="dashboard-date-start" type="date" className="border rounded px-1 py-0.5 text-xs"
                     value={settings.dateRange.start || ""}
                     onChange={(e) => {
                       setYearOverride(null);
                       updateSettings({ dateRange: { ...settings.dateRange, start: e.target.value } });
                     }} />
                   <span>〜</span>
-                  <input type="date" className="border rounded px-1 py-0.5 text-xs"
+                    <label htmlFor="dashboard-date-end" className="sr-only">期間終了日</label>
+                    <input id="dashboard-date-end" type="date" className="border rounded px-1 py-0.5 text-xs"
                     value={settings.dateRange.end || ""}
                     onChange={(e) => {
                       setYearOverride(null);
@@ -854,6 +863,22 @@ export default function Dashboard() {
           <DashboardSkeleton count={skeletonCount} />
         ) : (
           <>
+            {!selected && allowed.length === 0 && !error && (
+              <section role="status" className="mx-auto my-8 max-w-xl rounded-xl border border-amber-200 bg-amber-50 p-6 text-center">
+                <h2 className="text-base font-semibold text-slate-800">利用できるデータソースがありません</h2>
+                <p className="mt-2 text-sm text-slate-600">
+                  管理者に、アカウントの登録とデータソースの閲覧権限を確認してもらってください。
+                </p>
+              </section>
+            )}
+            {selected && rows !== null && filteredRows.length === 0 && (
+              <section role="status" className="mx-auto my-6 max-w-xl rounded-xl border border-slate-200 bg-white p-5 text-center shadow-sm">
+                <h2 className="text-base font-semibold text-slate-800">表示期間に測定データがありません</h2>
+                <p className="mt-2 text-sm text-slate-600">
+                  表示期間を広げるか、別のシートを選択してください。新しい測定データがまだ届いていない場合は、取り込み状況も確認してください。
+                </p>
+              </section>
+            )}
             {!isViewMode && (
               <AddPanelToolbar
                 onAddText={handleAddTextPanel}
@@ -1440,16 +1465,18 @@ function NormalTextPanel({ panel, overrideContent, onEdit, onRemove, chartBgColo
     >
       {content}
       {!readOnly && (
-        <div className="absolute top-1 right-1 hidden group-hover:flex gap-0.5">
+        <div className="absolute top-1 right-1 flex gap-0.5 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto">
           <button
             onClick={(e) => { e.stopPropagation(); setDraft(content); setEditing(true); }}
             className="px-1.5 py-0.5 rounded bg-indigo-600/80 text-white text-[10px] hover:bg-indigo-700"
             title="編集"
+            aria-label="テキストパネルを編集"
           >✎</button>
           <button
             onClick={(e) => { e.stopPropagation(); onRemove?.(panel.id); }}
             className="px-1.5 py-0.5 rounded bg-rose-600/80 text-white text-[10px] hover:bg-rose-700"
             title="削除"
+            aria-label="テキストパネルを削除"
           >✕</button>
         </div>
       )}
@@ -1467,11 +1494,12 @@ function UserPanelWrapper({ panelId, onRemove, children }: {
   return (
     <div className="group relative h-full">
       {children}
-      <div className="absolute top-1 right-1 hidden group-hover:flex">
+      <div className="absolute top-1 right-1 flex opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto">
         <button
           onClick={(e) => { e.stopPropagation(); onRemove(panelId); }}
           className="px-1.5 py-0.5 rounded bg-rose-600/80 text-white text-[10px] hover:bg-rose-700"
           title="削除"
+          aria-label="追加したグラフを削除"
         >✕</button>
       </div>
     </div>
@@ -1505,6 +1533,16 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
   const [newEventLabel, setNewEventLabel] = useState("");
   const [newEventColor, setNewEventColor] = useState("#ef4444");
   const [presetName, setPresetName] = useState("");
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const firstFocusable = dialogRef.current?.querySelector<HTMLElement>(
+      "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
+    );
+    firstFocusable?.focus();
+    return () => previousFocus?.focus();
+  }, []);
 
   // Collect unique device IDs from the data
   const deviceIds = useMemo(() => {
@@ -1556,9 +1594,39 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
       onClick={onClose}>
-      <div className="bg-white rounded-none sm:rounded-xl shadow-xl w-full h-full sm:h-auto sm:max-w-2xl sm:max-h-[80vh] overflow-y-auto p-4 sm:p-6"
-        onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold mb-4">ダッシュボード設定</h2>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dashboard-settings-title"
+        tabIndex={-1}
+        className="bg-white rounded-none sm:rounded-xl shadow-xl w-full h-full sm:h-auto sm:max-w-2xl sm:max-h-[80vh] overflow-y-auto p-4 sm:p-6"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            onClose();
+            return;
+          }
+          if (e.key !== "Tab") return;
+          const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
+            "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
+          ) ?? []);
+          if (!focusable.length) {
+            e.preventDefault();
+            dialogRef.current?.focus();
+            return;
+          }
+          if (e.shiftKey && document.activeElement === focusable[0]) {
+            e.preventDefault();
+            focusable[focusable.length - 1].focus();
+          } else if (!e.shiftKey && document.activeElement === focusable[focusable.length - 1]) {
+            e.preventDefault();
+            focusable[0].focus();
+          }
+        }}
+      >
+        <h2 id="dashboard-settings-title" className="text-lg font-bold mb-4">ダッシュボード設定</h2>
 
         {/* Batch Y-axis settings by metric */}
         <section className="mb-6">

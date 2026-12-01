@@ -45,7 +45,7 @@ async function expectUsableDashboard(view: ReturnType<typeof fixture>) {
   expect(view.getByRole("option", { name: "24時間" })).toHaveProperty("selected", true);
   expect(view.container.firstElementChild).toHaveStyle({ background: "#123456" });
   fireEvent.click(view.getByRole("button", { name: "設定" }));
-  expect(view.getByRole("heading", { name: "ダッシュボード設定" })).toBeInTheDocument();
+  expect(view.getByRole("dialog", { name: "ダッシュボード設定" })).toBeInTheDocument();
 }
 
 afterEach(() => {
@@ -56,6 +56,13 @@ afterEach(() => {
 });
 
 describe("dashboard recovery from damaged stored settings", () => {
+  it("closes the settings dialog with Escape", async () => {
+    const view = fixture({});
+    await expectUsableDashboard(view);
+    fireEvent.keyDown(view.getByRole("dialog", { name: "ダッシュボード設定" }), { key: "Escape" });
+    expect(view.queryByRole("dialog", { name: "ダッシュボード設定" })).not.toBeInTheDocument();
+  });
+
   it.each([
     { field: "userChartPanels", value: "broken" },
     { field: "substrateTypes", value: null },
