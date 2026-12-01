@@ -1599,6 +1599,7 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
         role="dialog"
         aria-modal="true"
         aria-labelledby="dashboard-settings-title"
+        aria-describedby="dashboard-settings-description"
         tabIndex={-1}
         className="bg-white rounded-none sm:rounded-xl shadow-xl w-full h-full sm:h-auto sm:max-w-2xl sm:max-h-[80vh] overflow-y-auto p-4 sm:p-6"
         onClick={(e) => e.stopPropagation()}
@@ -1626,7 +1627,12 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
           }
         }}
       >
-        <h2 id="dashboard-settings-title" className="text-lg font-bold mb-4">ダッシュボード設定</h2>
+        <div className="sticky top-0 z-10 -mx-4 -mt-4 mb-4 border-b bg-white px-4 pt-4 pb-3 sm:-mx-6 sm:-mt-6 sm:px-6 sm:pt-6">
+          <h2 id="dashboard-settings-title" className="text-lg font-bold">ダッシュボード設定</h2>
+          <p id="dashboard-settings-description" className="mt-1 text-xs text-slate-500">
+            変更を反映するには、画面下部の「保存」を選択してください。
+          </p>
+        </div>
 
         {/* Batch Y-axis settings by metric */}
         <section className="mb-6">
@@ -1921,7 +1927,7 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
         </section>
 
         {/* Actions */}
-        <div className="flex flex-col sm:flex-row gap-2 sm:justify-between">
+        <div className="sticky bottom-0 -mx-4 -mb-4 flex flex-col gap-2 border-t bg-white px-4 py-3 sm:-mx-6 sm:-mb-6 sm:flex-row sm:justify-between sm:px-6">
           <button onClick={onResetLayout}
             className="px-3 py-1 text-sm rounded border border-slate-300 hover:bg-slate-100">
             レイアウトをリセット

@@ -63,6 +63,23 @@ describe("dashboard recovery from damaged stored settings", () => {
     expect(view.queryByRole("dialog", { name: "ダッシュボード設定" })).not.toBeInTheDocument();
   });
 
+  it("keeps keyboard focus inside the settings dialog", async () => {
+    const view = fixture({});
+    await expectUsableDashboard(view);
+    const dialog = view.getByRole("dialog", { name: "ダッシュボード設定" });
+    const focusable = dialog.querySelectorAll<HTMLElement>(
+      "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
+    );
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+  });
+
   it.each([
     { field: "userChartPanels", value: "broken" },
     { field: "substrateTypes", value: null },
