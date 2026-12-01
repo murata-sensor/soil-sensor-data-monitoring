@@ -37,13 +37,14 @@ GitHub Pages は配置先の一例であり、各クラウドサービス・外�
 .
 ├── SPEC.md                 # 全体仕様（設計・データモデル・セキュリティ）
 ├── pytest.ini              # pytest 設定
-├── docs/                   # セットアップ手順書
+├── docs/                   # セットアップ・利用者向けドキュメント
 │   ├── 01_google_setup.md
 │   ├── 02_github_actions.md
 │   ├── 03_pages_deploy.md
 │   ├── 04_gas_setup.md
 │   ├── 05_admin_guide.md
 │   ├── 06_weather_integration.md
+│   ├── 07_user_guide.md   # ダッシュボード利用者向け操作ガイド
 │   ├── layout.json         # カスタムレイアウト実例
 │   └── layout_example.json # レイアウト JSON テンプレート
 ├── scripts/                # FTP→Sheets/Drive 取り込み（Python, GitHub Actions で実行）
@@ -62,6 +63,7 @@ GitHub Pages は配置先の一例であり、各クラウドサービス・外�
 4. [docs/03_pages_deploy.md](./docs/03_pages_deploy.md): GitHub Pages を有効化してフロントをデプロイ。
 5. [docs/05_admin_guide.md](./docs/05_admin_guide.md): 管理者画面の使い方・レイアウトカスタマイズ。
 6. [docs/06_weather_integration.md](./docs/06_weather_integration.md): 気象データ統合（Open-Meteo / AMeDAS）。
+7. [docs/07_user_guide.md](./docs/07_user_guide.md): ダッシュボード利用者向けの操作方法。
 
 ## ログインと閲覧権限
 
