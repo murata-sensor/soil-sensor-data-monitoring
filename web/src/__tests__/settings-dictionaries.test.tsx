@@ -133,6 +133,7 @@ describe("dashboard dictionaries with identifiers matching inherited object keys
     const panels = [{ ...basePanel, id: "toString" }, { ...basePanel, id: "synthetic-second", title: "Second chart" }];
     const view = await dashboard({ panelSettings: { "synthetic-second": { yMin: 12 } } }, panels);
     fireEvent.click(view.getByRole("button", { name: "設定" }));
+    fireEvent.click(view.getByRole("button", { name: "Y軸" }));
     fireEvent.click(view.getByRole("button", { name: "一括適用" }));
     fireEvent.click(view.getByRole("button", { name: "保存" }));
     expect(JSON.parse(localStorage.getItem(settingsKey)!).panelSettings.toString).toEqual({ yMin: 12 });
@@ -141,6 +142,7 @@ describe("dashboard dictionaries with identifiers matching inherited object keys
   it("persists batch axis settings for a panel named __proto__", async () => {
     const view = await dashboard({}, [{ ...basePanel, id: "__proto__" }]);
     fireEvent.click(view.getByRole("button", { name: "設定" }));
+    fireEvent.click(view.getByRole("button", { name: "Y軸" }));
     const batch = view.getByRole("heading", { name: "一括Y軸設定（メトリック別）" }).closest("section")!;
     fireEvent.change(within(batch).getAllByRole("spinbutton")[0], { target: { value: "12" } });
     fireEvent.click(view.getByRole("button", { name: "保存" }));

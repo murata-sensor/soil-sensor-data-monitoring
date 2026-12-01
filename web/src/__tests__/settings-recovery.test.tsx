@@ -80,6 +80,35 @@ describe("dashboard recovery from damaged stored settings", () => {
     expect(document.activeElement).toBe(last);
   });
 
+  it("preserves drafts across categories and discards them on cancel", async () => {
+    const view = fixture({});
+    await expectUsableDashboard(view);
+    const checkbox = view.getByRole("checkbox", { name: "events のラベルを表示" });
+    expect(checkbox).toBeChecked();
+    fireEvent.click(checkbox);
+    fireEvent.click(view.getByRole("button", { name: "Y軸" }));
+    expect(view.getByRole("heading", { name: "パネル設定（Y軸）" })).toBeVisible();
+    expect(view.queryByRole("checkbox", { name: "events のラベルを表示" })).not.toBeInTheDocument();
+    fireEvent.click(view.getByRole("button", { name: "表示", pressed: false }));
+    expect(view.getByRole("checkbox", { name: "events のラベルを表示" })).not.toBeChecked();
+    fireEvent.click(view.getByRole("button", { name: "キャンセル" }));
+    fireEvent.click(view.getByRole("button", { name: "設定" }));
+    expect(view.getByRole("checkbox", { name: "events のラベルを表示" })).toBeChecked();
+  });
+
+  it("applies drafts from different categories only on save", async () => {
+    const view = fixture({});
+    await expectUsableDashboard(view);
+    fireEvent.click(view.getByRole("checkbox", { name: "events のラベルを表示" }));
+    fireEvent.click(view.getByRole("button", { name: "Y軸" }));
+    const min = view.getAllByRole("spinbutton")[0];
+    fireEvent.change(min, { target: { value: "12" } });
+    fireEvent.click(view.getByRole("button", { name: "保存" }));
+    const saved = JSON.parse(localStorage.getItem("soil-sensor-settings-viewer@example.test")!);
+    expect(saved.showEventLabels).toBe(false);
+    expect(Object.values(saved.panelSettings).some((panel) => (panel as { yMin?: number }).yMin === 12)).toBe(true);
+  });
+
   it.each([
     { field: "userChartPanels", value: "broken" },
     { field: "substrateTypes", value: null },

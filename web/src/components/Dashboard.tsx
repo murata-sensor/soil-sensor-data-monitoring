@@ -1533,14 +1533,12 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
   const [newEventLabel, setNewEventLabel] = useState("");
   const [newEventColor, setNewEventColor] = useState("#ef4444");
   const [presetName, setPresetName] = useState("");
+  const [category, setCategory] = useState<"display" | "axis" | "events" | "layout">("display");
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const firstFocusable = dialogRef.current?.querySelector<HTMLElement>(
-      "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
-    );
-    firstFocusable?.focus();
+    dialogRef.current?.focus();
     return () => previousFocus?.focus();
   }, []);
 
@@ -1601,7 +1599,7 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
         aria-labelledby="dashboard-settings-title"
         aria-describedby="dashboard-settings-description"
         tabIndex={-1}
-        className="bg-white rounded-none sm:rounded-xl shadow-xl w-full h-full sm:h-auto sm:max-w-2xl sm:max-h-[80vh] overflow-y-auto p-4 sm:p-6"
+        className="flex flex-col bg-white rounded-none sm:rounded-xl shadow-xl w-full h-full sm:h-auto sm:max-w-2xl sm:max-h-[80vh] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
@@ -1611,14 +1609,15 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
           }
           if (e.key !== "Tab") return;
           const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
-            "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])",
-          ) ?? []);
+            "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary",
+          ) ?? []).filter((element) => !element.closest("[hidden]") &&
+            (element.tagName === "SUMMARY" || !element.closest("details:not([open])")));
           if (!focusable.length) {
             e.preventDefault();
             dialogRef.current?.focus();
             return;
           }
-          if (e.shiftKey && document.activeElement === focusable[0]) {
+          if (e.shiftKey && (document.activeElement === focusable[0] || document.activeElement === dialogRef.current)) {
             e.preventDefault();
             focusable[focusable.length - 1].focus();
           } else if (!e.shiftKey && document.activeElement === focusable[focusable.length - 1]) {
@@ -1627,15 +1626,27 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
           }
         }}
       >
-        <div className="sticky top-0 z-10 -mx-4 -mt-4 mb-4 border-b bg-white px-4 pt-4 pb-3 sm:-mx-6 sm:-mt-6 sm:px-6 sm:pt-6">
+        <div className="shrink-0 border-b bg-white px-4 pt-4 pb-3 sm:px-6 sm:pt-6">
           <h2 id="dashboard-settings-title" className="text-lg font-bold">ダッシュボード設定</h2>
           <p id="dashboard-settings-description" className="mt-1 text-xs text-slate-500">
-            変更を反映するには、画面下部の「保存」を選択してください。
+            表示・Y軸・イベントの変更は「保存」で反映されます。プリセットとリセットはすぐに反映されます。
           </p>
+          <nav aria-label="設定カテゴリ" className="mt-3 flex flex-wrap gap-1">
+            {([
+              ["display", "表示"], ["axis", "Y軸"], ["events", "イベント"], ["layout", "レイアウト"],
+            ] as const).map(([id, label]) => (
+              <button key={id} type="button" aria-pressed={category === id}
+                onClick={() => setCategory(id)}
+                className={`rounded px-3 py-1 text-sm ${category === id ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`}>
+                {label}
+              </button>
+            ))}
+          </nav>
         </div>
 
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
         {/* Batch Y-axis settings by metric */}
-        <section className="mb-6">
+        <section className="mb-6" hidden={category !== "axis"}>
           <h3 className="font-semibold text-sm mb-2 text-slate-700">一括Y軸設定（メトリック別）</h3>
           <div className="space-y-2">
             {uniqueMetrics.map(({ metric, title }) => (
@@ -1643,6 +1654,7 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
                 <span className="w-full sm:w-36 truncate font-medium">{title}</span>
                 <label>Min:</label>
                 <input type="number" step="any" className="border rounded w-16 px-1"
+                  aria-label={`${title} 一括最小値`}
                   placeholder="auto"
                   onChange={(e) => {
                     const val = e.target.value ? Number(e.target.value) : undefined;
@@ -1650,6 +1662,7 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
                   }} />
                 <label>Max:</label>
                 <input type="number" step="any" className="border rounded w-16 px-1"
+                  aria-label={`${title} 一括最大値`}
                   placeholder="auto"
                   onChange={(e) => {
                     const val = e.target.value ? Number(e.target.value) : undefined;
@@ -1679,15 +1692,15 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
         </section>
 
         {/* Panel axis settings */}
-        <section className="mb-6">
+        <section className="mb-6" hidden={category !== "axis"}>
           <h3 className="font-semibold text-sm mb-2 text-slate-700">パネル設定（Y軸）</h3>
           <div className="space-y-4">
             {groupedPanels.map((group) => (
-              <div key={group.metric} className="border border-slate-200 rounded p-2">
-                <div className="text-xs font-semibold text-slate-600 mb-2">
+              <details key={group.metric} className="border border-slate-200 rounded p-2">
+                <summary className="cursor-pointer text-xs font-semibold text-slate-600">
                   {group.title} ({group.panels.length})
-                </div>
-                <div className="space-y-2">
+                </summary>
+                <div className="mt-2 space-y-2">
                   {group.panels.map((p) => {
                     const ps = getOwnValue(panelSettings, p.id) || {};
                     const update = (patch: Partial<PanelSettings>) => {
@@ -1704,38 +1717,42 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
                         <span className="hidden sm:inline w-16 truncate font-mono text-slate-500" title={p.id}>{p.id}</span>
                         <label>Min:</label>
                         <input type="number" step="any" className="border rounded w-16 px-1"
+                          aria-label={`${p.displayName || p.title} ${p.id} 最小値`}
                           value={ps.yMin ?? ""} placeholder="auto"
                           onChange={(e) => update({
                             yMin: e.target.value ? Number(e.target.value) : undefined,
                           })} />
                         <label>Max:</label>
                         <input type="number" step="any" className="border rounded w-16 px-1"
+                          aria-label={`${p.displayName || p.title} ${p.id} 最大値`}
                           value={ps.yMax ?? ""} placeholder="auto"
                           onChange={(e) => update({
                             yMax: e.target.value ? Number(e.target.value) : undefined,
                           })} />
                         <label>ラベル:</label>
                         <input type="text" className="border rounded w-24 px-1"
+                          aria-label={`${p.displayName || p.title} ${p.id} 軸ラベル`}
                           value={ps.yLabel ?? ""} placeholder={p.title}
                           onChange={(e) => update({ yLabel: e.target.value || undefined })} />
                       </div>
                     );
                   })}
                 </div>
-              </div>
+              </details>
             ))}
           </div>
         </section>
 
         {/* Device color settings — M5Stack/Mechatrax only */}
         {schemaType !== "remote-ftp" && (
-        <section className="mb-6">
+        <section className="mb-6" hidden={category !== "display"}>
           <h3 className="font-semibold text-sm mb-2 text-slate-700">デバイス線色</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {deviceIds.map((id, idx) => (
               <div key={id} className="flex items-center gap-2 text-xs">
                 <span className="font-mono w-16">{id}</span>
                 <input type="color" className="w-8 h-6 border rounded cursor-pointer"
+                  aria-label={`${id} の線色`}
                   value={getOwnValue(deviceColors, id) || DEFAULT_PALETTE[idx % DEFAULT_PALETTE.length]}
                   onChange={(e) => setDeviceColors((prev) => ({ ...prev, [id]: e.target.value }))} />
                 {getOwnValue(deviceColors, id) && (
@@ -1751,7 +1768,7 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
         )}
 
         {/* Metric visibility */}
-        <section className="mb-6">
+        <section className="mb-6" hidden={category !== "display"}>
           <h3 className="font-semibold text-sm mb-2 text-slate-700">表示設定</h3>
           <div className="space-y-2">
             {schemaType === "remote-ftp" && (
@@ -1794,7 +1811,7 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
         </section>
 
         {/* イベント管理 */}
-        <section className="mb-6">
+        <section className="mb-6" hidden={category !== "events"}>
           <h3 className="font-semibold text-sm mb-2 text-slate-700">イベント管理</h3>
           <p className="text-xs text-slate-500 mb-2">
             グラフ上にイベントラインを追加できます。スプレッドシートの events シートからも自動的に読み込まれます。
@@ -1807,6 +1824,7 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
                   <span className="font-mono shrink-0">{ev.date}</span>
                   <span className="flex-1 truncate">{ev.label}</span>
                   <button className="text-slate-400 hover:text-red-500"
+                    aria-label={`${ev.label} のイベントを削除`}
                     onClick={() => setLocalEvents((prev) => prev.filter((_, j) => j !== i))}>×</button>
                 </div>
               ))}
@@ -1816,17 +1834,20 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
             <div>
               <label className="text-xs text-slate-500 block">日付</label>
               <input type="datetime-local" className="border rounded px-1 py-0.5 text-xs"
+                aria-label="イベントの日付"
                 value={newEventDate} onChange={(e) => setNewEventDate(e.target.value)} />
             </div>
             <div>
               <label className="text-xs text-slate-500 block">ラベル</label>
               <input type="text" className="border rounded px-1 py-0.5 text-xs w-32"
+                aria-label="イベントのラベル"
                 value={newEventLabel} onChange={(e) => setNewEventLabel(e.target.value)}
                 placeholder="例: 灌水" />
             </div>
             <div>
               <label className="text-xs text-slate-500 block">色</label>
               <input type="color" className="w-8 h-6 border rounded cursor-pointer"
+                aria-label="イベントの色"
                 value={newEventColor} onChange={(e) => setNewEventColor(e.target.value)} />
             </div>
             <button
@@ -1847,12 +1868,13 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
         </section>
 
         {/* 背景色設定 */}
-        <section className="mb-6">
+        <section className="mb-6" hidden={category !== "display"}>
           <h3 className="font-semibold text-sm mb-2 text-slate-700">背景色</h3>
           <div className="flex flex-wrap gap-4">
             <div className="flex items-center gap-2 text-sm">
               <span>全体の背景色</span>
               <input type="color" className="w-8 h-6 border rounded cursor-pointer"
+                aria-label="全体の背景色"
                 value={bgColor || "#f8fafc"}
                 onChange={(e) => setBgColor(e.target.value)} />
               {bgColor && (
@@ -1863,6 +1885,7 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
             <div className="flex items-center gap-2 text-sm">
               <span>グラフの背景色</span>
               <input type="color" className="w-8 h-6 border rounded cursor-pointer"
+                aria-label="グラフの背景色"
                 value={chartBgColor || "#ffffff"}
                 onChange={(e) => setChartBgColor(e.target.value)} />
               {chartBgColor && (
@@ -1874,12 +1897,16 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
         </section>
 
         {/* Layout Presets */}
-        <section className="mb-6">
+        <section className="mb-6" hidden={category !== "layout"}>
           <h3 className="font-semibold text-sm mb-2">レイアウトプリセット</h3>
+          <p className="mb-2 text-xs text-slate-500">
+            保存・読み込み・削除はすぐに反映されます。プリセットには「保存」前の変更は含まれません。
+          </p>
           <div className="flex gap-2 mb-3">
             <input
               type="text"
               placeholder="プリセット名を入力"
+              aria-label="プリセット名"
               value={presetName}
               onChange={(e) => setPresetName(e.target.value)}
               className="flex-1 border rounded px-2 py-1 text-sm"
@@ -1926,9 +1953,10 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
           )}
         </section>
 
+        </div>
         {/* Actions */}
-        <div className="sticky bottom-0 -mx-4 -mb-4 flex flex-col gap-2 border-t bg-white px-4 py-3 sm:-mx-6 sm:-mb-6 sm:flex-row sm:justify-between sm:px-6">
-          <button onClick={onResetLayout}
+        <div className="shrink-0 flex flex-col gap-2 border-t bg-white px-4 py-3 sm:flex-row sm:justify-between sm:px-6">
+          <button onClick={onResetLayout} hidden={category !== "layout"}
             className="px-3 py-1 text-sm rounded border border-slate-300 hover:bg-slate-100">
             レイアウトをリセット
           </button>
