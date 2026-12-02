@@ -33,6 +33,7 @@ import { generateDeviceColumnLayout, selectLayoutForYear } from "../layoutConfig
 import { CustomLayoutDashboard } from "./CustomLayoutDashboard";
 import { LatestMeasurements } from "./LatestMeasurements";
 import { MeasurementHelp } from "./MeasurementHelp";
+import { MeasurementTable } from "./MeasurementTable";
 import type { Metric } from "../types";
 import { toCsv } from "../csv";
 
@@ -878,6 +879,7 @@ export default function Dashboard() {
               <>
                 <LatestMeasurements rows={rows} deviceNames={deviceNames} />
                 <MeasurementHelp />
+                <MeasurementTable key={selectedSourceId} rows={filteredRows} deviceNames={deviceNames} />
               </>
             )}
             {!selected && allowed.length === 0 && !error && (
