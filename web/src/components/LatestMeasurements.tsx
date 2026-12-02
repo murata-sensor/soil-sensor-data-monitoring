@@ -1,14 +1,14 @@
 import { useMemo } from "react";
 import { format } from "date-fns";
 import type { NormalizedRow, NumericField } from "../adapters/normalized";
-import { parseTs } from "../settings";
+import { deviceDisplayName, parseTs } from "../settings";
 
 const MEASUREMENT_FIELDS: NumericField[] = [
   "temperature_c", "vwc_pct", "vwc_coco_pct", "vwc_rock_pct",
   "ec_bulk_dsm", "ec_pore_dsm", "ec_pore_coco_dsm", "battery_v",
 ];
 
-export function LatestMeasurements({ rows }: { rows: NormalizedRow[] }) {
+export function LatestMeasurements({ rows, deviceNames }: { rows: NormalizedRow[]; deviceNames?: Record<string, string> }) {
   const devices = useMemo(() => {
     const latest = new Map<string, number | null>();
     for (const row of rows) {
@@ -37,7 +37,7 @@ export function LatestMeasurements({ rows }: { rows: NormalizedRow[] }) {
         <ul className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm">
           {devices.map(([id, timestamp]) => (
             <li key={id}>
-              <span className="font-medium">{id || "装置番号なし"}</span>{"："}
+              <span className="font-medium">{id ? deviceDisplayName(id, deviceNames) : "装置番号なし"}</span>{"："}
               {timestamp === null ? "日時不明" : <time dateTime={new Date(timestamp).toISOString()}>{format(timestamp, "yyyy/MM/dd HH:mm:ss")}</time>}
             </li>
           ))}

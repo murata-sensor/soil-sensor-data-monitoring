@@ -26,7 +26,7 @@ import { ConsentRequiredError, requestConsentToken, signOut } from "../auth/goog
 import {
   type DateRangeType, type DeviceColorMap, type LayoutPreset,
   type PanelSettings, type UserChartPanel, type UserSettings,
-  dateRangeToMs, getOwnValue, loadSettings, parseTs, saveSettings, switchSubstrateLayout, withSourceLayout,
+  dateRangeToMs, deviceDisplayName, getOwnValue, loadSettings, parseTs, saveSettings, switchSubstrateLayout, withSourceLayout,
 } from "../settings";
 import type { LayoutConfig, TextPanelConfig } from "../layoutConfig";
 import { generateDeviceColumnLayout, selectLayoutForYear } from "../layoutConfig";
@@ -427,6 +427,8 @@ export default function Dashboard() {
   const showPrecipitation = settings?.showPrecipitation ?? false;
   const showSunshine = settings?.showSunshine ?? false;
   const showEventLabels = settings?.showEventLabels ?? true;
+  const deviceNames = selected?.schemaType === "m5stack" && selectedSourceId
+    ? getOwnValue(settings?.deviceNamesBySource, selectedSourceId) : undefined;
   const isInitialUnresolved = Boolean(
     user && rows === null && !selectedSourceId
     && (settings === null || registryLoading || allowed.length > 0),
@@ -872,7 +874,7 @@ export default function Dashboard() {
         ) : (
           <>
             {selected?.schemaType === "m5stack" && rows !== null && !error && (
-              <LatestMeasurements rows={rows} />
+              <LatestMeasurements rows={rows} deviceNames={deviceNames} />
             )}
             {!selected && allowed.length === 0 && !error && (
               <section role="status" className="mx-auto my-8 max-w-xl rounded-xl border border-amber-200 bg-amber-50 p-6 text-center">
@@ -908,6 +910,7 @@ export default function Dashboard() {
                 events={mergedEvents}
                 panelSettings={settings?.panelSettings}
                 deviceColors={settings?.deviceColors}
+                deviceNames={deviceNames}
                 showEventLabels={showEventLabels}
                 bgColor={settings?.bgColor}
                 chartBgColor={settings?.chartBgColor}
@@ -924,6 +927,7 @@ export default function Dashboard() {
                 visibleEvents={mergedEvents}
                 colors={theme.chartColors}
                 settings={settings}
+                deviceNames={deviceNames}
                 showEventLabels={showEventLabels}
                 chartBgColor={settings?.chartBgColor}
                 onLayoutChange={handleLayoutChange}
@@ -943,6 +947,8 @@ export default function Dashboard() {
           settings={settings}
           panels={settingsPanels}
           rows={filteredRows}
+          allRows={rows ?? []}
+          sourceId={selectedSourceId}
           schemaType={selected?.schemaType}
           onSave={(s) => { updateSettings(s); setShowSettings(false); }}
           onClose={() => setShowSettings(false)}
@@ -988,13 +994,14 @@ function DashboardSkeleton({ count }: { count: number }) {
 
 // ─── Grid Container (uses useContainerWidth hook) ───────────────────────────
 
-function GridContainer({ layout, panels, filteredRows, visibleEvents, colors, settings, showEventLabels, chartBgColor, onLayoutChange, userTextPanels, textOverrides, onTextEdit, onRemoveUserPanel, readOnly }: {
+function GridContainer({ layout, panels, filteredRows, visibleEvents, colors, settings, deviceNames, showEventLabels, chartBgColor, onLayoutChange, userTextPanels, textOverrides, onTextEdit, onRemoveUserPanel, readOnly }: {
   layout: LayoutItem[];
   panels: ThemePanel[];
   filteredRows: NormalizedRow[];
   visibleEvents: EventRow[];
   colors: string[];
   settings: UserSettings | null;
+  deviceNames?: Record<string, string>;
   showEventLabels: boolean;
   chartBgColor?: string;
   onLayoutChange: (layout: Layout) => void;
@@ -1044,6 +1051,7 @@ function GridContainer({ layout, panels, filteredRows, visibleEvents, colors, se
                     colors={colors}
                     panelSettings={getOwnValue(settings?.panelSettings, p.id)}
                     deviceColors={settings?.deviceColors || {}}
+                    deviceNames={deviceNames}
                     showEventLabels={showEventLabels}
                     chartBgColor={chartBgColor}
                     readOnly={readOnly}
@@ -1057,6 +1065,7 @@ function GridContainer({ layout, panels, filteredRows, visibleEvents, colors, se
                   colors={colors}
                   panelSettings={getOwnValue(settings?.panelSettings, p.id)}
                   deviceColors={settings?.deviceColors || {}}
+                  deviceNames={deviceNames}
                   showEventLabels={showEventLabels}
                   chartBgColor={chartBgColor}
                   readOnly={readOnly}
@@ -1084,20 +1093,21 @@ function GridContainer({ layout, panels, filteredRows, visibleEvents, colors, se
 
 // ─── Panel ──────────────────────────────────────────────────────────────────
 
-function Panel({ panel, rows, events, colors, panelSettings, deviceColors, showEventLabels, chartBgColor, readOnly }: {
+function Panel({ panel, rows, events, colors, panelSettings, deviceColors, deviceNames, showEventLabels, chartBgColor, readOnly }: {
   panel: ThemePanel;
   rows: NormalizedRow[];
   events: EventRow[];
   colors: string[];
   panelSettings?: PanelSettings;
   deviceColors: DeviceColorMap;
+  deviceNames?: Record<string, string>;
   showEventLabels: boolean;
   chartBgColor?: string;
   readOnly?: boolean;
 }) {
   const datasets = useMemo(
-    () => buildDatasets(panel, rows, colors, deviceColors),
-    [panel, rows, colors, deviceColors],
+    () => buildDatasets(panel, rows, colors, deviceColors, deviceNames),
+    [panel, rows, colors, deviceColors, deviceNames],
   );
   const annotations = useMemo(() => {
     // Determine data time range from datasets to exclude out-of-range events
@@ -1212,10 +1222,11 @@ function buildDatasets(
   rows: NormalizedRow[],
   colors: string[],
   deviceColors: DeviceColorMap,
+  deviceNames?: Record<string, string>,
 ) {
   // Multi-metric mode (for "all" substrate panels)
   if (panel.metrics && panel.metrics.length > 1) {
-    return buildMultiMetricDatasets(panel.metrics, rows, colors, deviceColors);
+    return buildMultiMetricDatasets(panel.metrics, rows, colors, deviceColors, deviceNames);
   }
 
   // Shared metrics (weather): merge all devices into one dataset, dedup by timestamp
@@ -1250,7 +1261,7 @@ function buildDatasets(
     const key = r.deviceId || "(default)";
     if (!groups.has(key)) {
       const color = getOwnValue(deviceColors, key) || colors[i % colors.length];
-      groups.set(key, { color, label: key, data: [] });
+      groups.set(key, { color, label: deviceDisplayName(key, deviceNames), data: [] });
       i++;
     }
     groups.get(key)!.data.push({ x, y: v });
@@ -1269,6 +1280,7 @@ function buildMultiMetricDatasets(
   rows: NormalizedRow[],
   colors: string[],
   deviceColors: DeviceColorMap,
+  deviceNames?: Record<string, string>,
 ) {
   // Group by device × metric so legend shows device serial numbers
   const groups = new Map<string, { color: string; label: string; data: { x: number; y: number }[] }>();
@@ -1284,7 +1296,7 @@ function buildMultiMetricDatasets(
       const key = `${deviceId}::${metric}`;
       if (!groups.has(key)) {
         const metricLabel = METRIC_LABELS[metric] || metric;
-        const label = `${deviceId} - ${metricLabel}`;
+        const label = `${deviceDisplayName(deviceId, deviceNames)} - ${metricLabel}`;
         const color = getOwnValue(deviceColors, deviceId) || colors[colorIdx % colors.length];
         groups.set(key, { color, label, data: [] });
         colorIdx++;
@@ -1522,10 +1534,12 @@ function UserPanelWrapper({ panelId, onRemove, children }: {
 
 // ─── Settings Modal ─────────────────────────────────────────────────────────
 
-function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, onResetLayout, onSavePreset, onLoadPreset, onDeletePreset }: {
+function SettingsModal({ settings, panels, rows, allRows, sourceId, schemaType, onSave, onClose, onResetLayout, onSavePreset, onLoadPreset, onDeletePreset }: {
   settings: UserSettings;
   panels: SettingsPanelInfo[];
   rows: NormalizedRow[];
+  allRows: NormalizedRow[];
+  sourceId: string | null;
   schemaType?: string;
   onSave: (s: Partial<UserSettings>) => void;
   onClose: () => void;
@@ -1536,6 +1550,9 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
 }) {
   const [panelSettings, setPanelSettings] = useState(settings.panelSettings);
   const [deviceColors, setDeviceColors] = useState(settings.deviceColors);
+  const [deviceNames, setDeviceNames] = useState(
+    sourceId ? getOwnValue(settings.deviceNamesBySource, sourceId) ?? {} : {},
+  );
   const [showAirTemperature, setShowAirTemperature] = useState(settings.showAirTemperature ?? false);
   const [showPrecipitation, setShowPrecipitation] = useState(settings.showPrecipitation ?? false);
   const [showSunshine, setShowSunshine] = useState(settings.showSunshine ?? false);
@@ -1562,6 +1579,11 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
     for (const r of rows) if (r.deviceId) set.add(r.deviceId);
     return Array.from(set).sort();
   }, [rows]);
+  const nameDeviceIds = useMemo(() => {
+    const ids = new Set(Object.keys(deviceNames));
+    for (const row of allRows) if (row.deviceId) ids.add(row.deviceId);
+    return [...ids].sort();
+  }, [allRows, deviceNames]);
 
   // Collect unique metrics for batch Y-axis control
   const uniqueMetrics = useMemo(() => {
@@ -1756,6 +1778,29 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
             ))}
           </div>
         </section>
+
+        {schemaType === "m5stack" && sourceId && (
+        <section className="mb-6" hidden={category !== "display"}>
+          <h3 className="font-semibold text-sm mb-2 text-slate-700">装置の表示名</h3>
+          <p className="mb-2 text-xs text-slate-500">設置場所などを任意で入力します。表示名はこのブラウザーに保存され、装置番号も表示されます。</p>
+          {nameDeviceIds.length === 0 ? (
+            <p className="text-xs text-slate-500">装置番号のあるデータがありません</p>
+          ) : (
+            <div className="space-y-2">
+              {nameDeviceIds.map((id) => (
+                <label key={id} className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="font-mono">{id}</span>
+                  <input type="text" className="min-w-0 flex-1 rounded border px-2 py-1"
+                    aria-label={`${id} の表示名`}
+                    placeholder="例：ハウス入口"
+                    value={getOwnValue(deviceNames, id) ?? ""}
+                    onChange={(e) => setDeviceNames((prev) => ({ ...prev, [id]: e.target.value }))} />
+                </label>
+              ))}
+            </div>
+          )}
+        </section>
+        )}
 
         {/* Device color settings — M5Stack/Mechatrax only */}
         {schemaType !== "remote-ftp" && (
@@ -1980,7 +2025,18 @@ function SettingsModal({ settings, panels, rows, schemaType, onSave, onClose, on
               キャンセル
             </button>
             <button
-              onClick={() => onSave({ panelSettings, deviceColors, showAirTemperature, showPrecipitation, showSunshine, showEventLabels, bgColor: bgColor || undefined, chartBgColor: chartBgColor || undefined, localEvents })}
+              onClick={() => onSave({
+                panelSettings, deviceColors, showAirTemperature, showPrecipitation, showSunshine, showEventLabels,
+                bgColor: bgColor || undefined, chartBgColor: chartBgColor || undefined, localEvents,
+                ...(schemaType === "m5stack" && sourceId ? {
+                  deviceNamesBySource: {
+                    ...settings.deviceNamesBySource,
+                    [sourceId]: Object.fromEntries(Object.entries(deviceNames)
+                      .map(([id, name]) => [id, name.trim()])
+                      .filter(([, name]) => name)),
+                  },
+                } : {}),
+              })}
               className="px-4 py-1 text-sm rounded bg-indigo-600 text-white hover:bg-indigo-700">
               保存
             </button>

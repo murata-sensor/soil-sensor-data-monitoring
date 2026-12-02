@@ -56,6 +56,7 @@ export interface UserSettings {
   /** Inactive layouts for each source and substrate. */
   layoutsBySubstrate: Record<string, Partial<Record<SubstrateType, LayoutItem[]>>>;
   deviceColors: DeviceColorMap;
+  deviceNamesBySource: Record<string, Record<string, string>>;
   ftpSheetName: FtpSheetName;
   showAirTemperature: boolean;
   showPrecipitation: boolean;
@@ -101,6 +102,7 @@ function createDefaultSettings(): UserSettings {
     layoutsBySource: {},
     layoutsBySubstrate: {},
     deviceColors: {},
+    deviceNamesBySource: {},
     ftpSheetName: "sensor_raw",
     showAirTemperature: false,
     showPrecipitation: false,
@@ -244,6 +246,11 @@ export function getOwnValue<T>(values: Record<string, T> | undefined, key: strin
   return values && Object.hasOwn(values, key) ? values[key] : undefined;
 }
 
+export function deviceDisplayName(id: string, names?: Record<string, string>): string {
+  const name = getOwnValue(names, id)?.trim();
+  return name ? `${name} (${id})` : id;
+}
+
 /** Replaces one source's layout, or drops it when `layout` is null/empty. */
 export function withSourceLayout(
   layoutsBySource: Record<string, LayoutItem[]>,
@@ -288,6 +295,8 @@ export function loadSettings(email: string): UserSettings {
       ...defaults, ...readDisplaySettings(stored),
       layoutsBySource: readMap(stored.layoutsBySource, readLayout),
       layoutsBySubstrate: readMap(stored.layoutsBySubstrate, readSubstrateLayouts),
+      deviceNamesBySource: readMap(stored.deviceNamesBySource, (value) =>
+        isRecord(value) ? readMap(value, readString) : undefined),
       selectedSourceId: isNonEmptyString(stored.selectedSourceId) ? stored.selectedSourceId : null,
       showAirTemperature: typeof stored.showAirTemperature === "boolean" ? stored.showAirTemperature : defaults.showAirTemperature,
       showPrecipitation: typeof stored.showPrecipitation === "boolean" ? stored.showPrecipitation : defaults.showPrecipitation,

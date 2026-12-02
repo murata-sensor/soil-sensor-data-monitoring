@@ -153,6 +153,13 @@ describe("dashboard dictionaries with identifiers matching inherited object keys
     ]);
   });
 
+  it("uses configured display names in custom chart legends without losing device identifiers", () => {
+    render(<CustomLayoutDashboard layout={customChart()}
+      rows={[{ ts: "2026-01-01T00:00:00Z", deviceId: "__proto__", vwc_pct: 25 }]} events={[]}
+      deviceNames={{ ["__proto__"]: "Greenhouse" }} />);
+    expect(chart.mock.calls.at(-1)?.[0].data.datasets[0].label).toBe("Greenhouse (__proto__)");
+  });
+
   it.each(reservedIds)("uses a fallback line color and color control for normal-layout device %s", async (deviceId) => {
     const view = await dashboard({}, [basePanel], deviceId);
     expect(chart.mock.calls.at(-1)?.[0].data.datasets[0]).toMatchObject({

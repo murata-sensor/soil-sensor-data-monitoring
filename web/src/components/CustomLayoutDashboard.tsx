@@ -22,7 +22,7 @@ import type {
 } from "../layoutConfig";
 import { resolveDeviceFilter, resolveGaugeRanges } from "../layoutConfig";
 import { BatteryGauge } from "./BatteryGauge";
-import { getOwnValue, parseTs, type PanelSettings, type DeviceColorMap } from "../settings";
+import { deviceDisplayName, getOwnValue, parseTs, type PanelSettings, type DeviceColorMap } from "../settings";
 
 const SINGLE_SERIES_METRICS = new Set(["battery_v", "air_temp_c", "precip_1h_mm", "sunshine_1h_h"]);
 const MAX_CONNECTED_GAP_MS = 3 * 60 * 60 * 1000;
@@ -47,6 +47,7 @@ interface CustomLayoutProps {
   events: EventRow[];
   panelSettings?: Record<string, PanelSettings>;
   deviceColors?: DeviceColorMap;
+  deviceNames?: Record<string, string>;
   showEventLabels?: boolean;
   bgColor?: string;
   chartBgColor?: string;
@@ -63,6 +64,7 @@ export function CustomLayoutDashboard({
   events,
   panelSettings,
   deviceColors,
+  deviceNames,
   showEventLabels = true,
   bgColor,
   chartBgColor,
@@ -131,6 +133,7 @@ export function CustomLayoutDashboard({
                 textColor={textColor}
                 panelSettings={getOwnValue(panelSettings, panel.id)}
                 deviceColors={deviceColors ?? {}}
+                deviceNames={deviceNames}
                 devices={layout.devices}
                 deviceLabels={layout.deviceLabels ?? layout.devices}
                 showEventLabels={showEventLabels}
@@ -166,6 +169,7 @@ export function CustomLayoutDashboard({
                 textColor={textColor}
                 panelSettings={getOwnValue(panelSettings, panel.id)}
                 deviceColors={deviceColors ?? {}}
+                deviceNames={deviceNames}
                 devices={layout.devices}
                 deviceLabels={layout.deviceLabels ?? layout.devices}
                 showEventLabels={showEventLabels}
@@ -193,6 +197,7 @@ function PanelRenderer({
   textColor,
   panelSettings,
   deviceColors,
+  deviceNames,
   devices,
   deviceLabels,
   showEventLabels,
@@ -209,6 +214,7 @@ function PanelRenderer({
   textColor: string;
   panelSettings?: PanelSettings;
   deviceColors: DeviceColorMap;
+  deviceNames?: Record<string, string>;
   devices?: string[];
   deviceLabels?: string[];
   showEventLabels: boolean;
@@ -233,7 +239,7 @@ function PanelRenderer({
     case "image":
       return <ImagePanel panel={panel} surface={surface} />;
     case "gauge":
-      return <GaugePanel panel={panel} layout={layout} rows={rows} surface={surface} textColor={textColor} devices={devices} />;
+      return <GaugePanel panel={panel} layout={layout} rows={rows} surface={surface} textColor={textColor} devices={devices} deviceNames={deviceNames} />;
     case "chart": {
       const chart = (
         <ChartPanel
@@ -244,6 +250,7 @@ function PanelRenderer({
           textColor={textColor}
           panelSettings={panelSettings}
           deviceColors={deviceColors}
+          deviceNames={deviceNames}
           devices={devices}
           showEventLabels={showEventLabels}
           readOnly={readOnly}
@@ -422,6 +429,7 @@ function GaugePanel({
   surface,
   textColor,
   devices,
+  deviceNames,
 }: {
   panel: GaugePanelConfig;
   layout: LayoutConfig;
@@ -429,6 +437,7 @@ function GaugePanel({
   surface: string;
   textColor: string;
   devices?: string[];
+  deviceNames?: Record<string, string>;
 }) {
   const metric = panel.metric ?? "battery_v";
   const ranges = resolveGaugeRanges(panel, layout);
@@ -458,9 +467,9 @@ function GaugePanel({
   }, [rows, df, metric]);
 
   const deviceLabel = panel.deviceRef !== undefined && devices?.[panel.deviceRef]
-    ? ` [${devices[panel.deviceRef]}]`
+    ? ` [${deviceDisplayName(devices[panel.deviceRef], deviceNames)}]`
     : df?.length === 1
-      ? ` [${df[0]}]`
+      ? ` [${deviceDisplayName(df[0], deviceNames)}]`
       : "";
 
   return (
@@ -487,6 +496,7 @@ function ChartPanel({
   textColor,
   panelSettings,
   deviceColors,
+  deviceNames,
   devices,
   showEventLabels,
   readOnly,
@@ -498,6 +508,7 @@ function ChartPanel({
   textColor: string;
   panelSettings?: PanelSettings;
   deviceColors: DeviceColorMap;
+  deviceNames?: Record<string, string>;
   devices?: string[];
   showEventLabels: boolean;
   readOnly?: boolean;
@@ -508,8 +519,8 @@ function ChartPanel({
   );
 
   const datasets = useMemo(
-    () => buildChartDatasets(resolved, rows, deviceColors),
-    [resolved, rows, deviceColors],
+    () => buildChartDatasets(resolved, rows, deviceColors, deviceNames),
+    [resolved, rows, deviceColors, deviceNames],
   );
 
   const annotations = useMemo(() => {
@@ -577,10 +588,10 @@ function ChartPanel({
       <h4 className="text-xs font-semibold mb-0.5 opacity-80 truncate">
         {panel.title}
         {panel.deviceRef !== undefined && devices?.[panel.deviceRef] && (
-          <span className="ml-1 font-normal opacity-70">[{devices[panel.deviceRef]}]</span>
+          <span className="ml-1 font-normal opacity-70">[{deviceDisplayName(devices[panel.deviceRef], deviceNames)}]</span>
         )}
         {panel.deviceRef === undefined && panel.deviceFilter?.length === 1 && (
-          <span className="ml-1 font-normal opacity-70">[{panel.deviceFilter[0]}]</span>
+          <span className="ml-1 font-normal opacity-70">[{deviceDisplayName(panel.deviceFilter[0], deviceNames)}]</span>
         )}
       </h4>
       <div className="relative flex-1 min-h-0">
@@ -653,6 +664,7 @@ function buildChartDatasets(
   panel: ChartPanelConfig,
   rows: NormalizedRow[],
   deviceColors: DeviceColorMap,
+  deviceNames?: Record<string, string>,
 ) {
   // Filter rows by device/sensor
   let filtered = rows;
@@ -703,7 +715,8 @@ function buildChartDatasets(
           || DEFAULT_COLORS[colorIdx % DEFAULT_COLORS.length];
       }
       // Determine label
-      const label = singleSeries ? panel.title : (getOwnValue(panel.groupLabels, key) ?? key);
+      const label = singleSeries ? panel.title : (getOwnValue(panel.groupLabels, key)
+        ?? (groupBy === "deviceId" ? deviceDisplayName(key, deviceNames) : key));
       groups.set(key, { color, label, data: [] });
       colorIdx++;
     }
