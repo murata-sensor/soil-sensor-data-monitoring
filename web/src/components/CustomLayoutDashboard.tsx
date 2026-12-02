@@ -584,7 +584,10 @@ function ChartPanel({
         )}
       </h4>
       <div className="relative flex-1 min-h-0">
-        <Line
+        {datasets.length === 0 && (
+          <div className="flex h-full items-center justify-center text-sm opacity-80">このグラフのデータがありません</div>
+        )}
+        {datasets.length > 0 && <Line
           data={{ datasets }}
           options={{
             responsive: true,
@@ -633,7 +636,7 @@ function ChartPanel({
               line: { borderWidth: 1.5, tension: 0.1 },
             },
           }}
-        />
+        />}
       </div>
     </div>
   );
@@ -673,7 +676,7 @@ function buildChartDatasets(
 
   for (const r of filtered) {
     const v = (r as Record<string, unknown>)[panel.metric];
-    if (typeof v !== "number" || !r.ts) continue;
+    if (typeof v !== "number" || !Number.isFinite(v) || !r.ts) continue;
     const x = parseTs(r.ts);
     if (!Number.isFinite(x)) continue;
 

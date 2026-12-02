@@ -1141,7 +1141,10 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, showE
         {readOnly ? "" : "⠿ "}{panel.title}
       </h3>
       <div className="relative flex-1 min-h-0">
-        <Line
+        {datasets.length === 0 && (
+          <div className="flex h-full items-center justify-center text-sm opacity-80">このグラフのデータがありません</div>
+        )}
+        {datasets.length > 0 && <Line
           data={{ datasets }}
           options={{
             responsive: true, maintainAspectRatio: false,
@@ -1176,7 +1179,7 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, showE
               line: { borderWidth: 1.5, tension: 0.1 },
             },
           }}
-        />
+        />}
       </div>
     </section>
   );
@@ -1209,7 +1212,7 @@ function buildDatasets(
     const seen = new Map<number, number>();
     for (const r of rows) {
       const v = (r as Record<string, unknown>)[panel.metric];
-      if (typeof v !== "number" || !r.ts) continue;
+      if (typeof v !== "number" || !Number.isFinite(v) || !r.ts) continue;
       const x = parseTs(r.ts);
       if (!Number.isFinite(x)) continue;
       if (!seen.has(x)) seen.set(x, v);
@@ -1230,7 +1233,7 @@ function buildDatasets(
   let i = 0;
   for (const r of rows) {
     const v = (r as Record<string, unknown>)[panel.metric];
-    if (typeof v !== "number" || !r.ts) continue;
+    if (typeof v !== "number" || !Number.isFinite(v) || !r.ts) continue;
     const x = parseTs(r.ts);
     if (!Number.isFinite(x)) continue;
     const key = r.deviceId || "(default)";
@@ -1266,7 +1269,7 @@ function buildMultiMetricDatasets(
     const deviceId = r.deviceId || "(default)";
     for (const metric of metrics) {
       const v = (r as Record<string, unknown>)[metric];
-      if (typeof v !== "number") continue;
+      if (typeof v !== "number" || !Number.isFinite(v)) continue;
       const key = `${deviceId}::${metric}`;
       if (!groups.has(key)) {
         const metricLabel = METRIC_LABELS[metric] || metric;

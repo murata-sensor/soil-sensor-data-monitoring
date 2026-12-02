@@ -69,6 +69,35 @@ afterEach(() => {
 });
 
 describe("dashboard dictionaries with identifiers matching inherited object keys", () => {
+  it("explains an empty custom chart even when other device data exists, and displays zero", () => {
+    const layout = customChart({ deviceFilter: ["device-a"] });
+    const view = render(<CustomLayoutDashboard layout={layout} rows={[
+      { ts: "2026-01-01T00:00:00Z", deviceId: "device-b", vwc_pct: 25 },
+      { ts: "2026-01-02T00:00:00Z", deviceId: "device-a", vwc_pct: NaN },
+    ]} events={[]} />);
+    expect(view.getByText("このグラフのデータがありません")).toBeInTheDocument();
+    expect(chart).not.toHaveBeenCalled();
+
+    view.rerender(<CustomLayoutDashboard layout={layout} rows={[
+      { ts: "2026-01-03T00:00:00Z", deviceId: "device-a", vwc_pct: 0 },
+    ]} events={[]} />);
+    expect(view.queryByText("このグラフのデータがありません")).not.toBeInTheDocument();
+    expect(chart.mock.calls.at(-1)?.[0].data.datasets).toHaveLength(1);
+  });
+
+  it("explains missing metrics in normal charts while rendering available data", async () => {
+    const view = await dashboard({ showAirTemperature: true }, [
+      basePanel,
+      { ...basePanel, id: "battery", title: "Battery", metric: "battery_v" },
+      { ...basePanel, id: "weather", title: "Weather", metric: "air_temp_c" },
+      { ...basePanel, id: "multiple", title: "Multiple", metrics: ["battery_v", "temperature_c"] },
+    ]);
+    expect(view.getAllByText("このグラフのデータがありません")).toHaveLength(3);
+    expect(chart.mock.calls.at(-1)?.[0].data.datasets).toEqual([
+      expect.objectContaining({ label: "synthetic-device" }),
+    ]);
+  });
+
   it("uses the latest finite gauge value for the selected device", () => {
     const view = render(<CustomLayoutDashboard layout={{
       sourceId: source.sourceId,
