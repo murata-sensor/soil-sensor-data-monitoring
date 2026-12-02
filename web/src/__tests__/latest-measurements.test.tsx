@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { formatElapsed, LatestMeasurements } from "../components/LatestMeasurements";
 
 afterEach(cleanup);
@@ -13,7 +13,8 @@ it("shows overall and per-metric timestamps for each device", () => {
     { deviceId: "c", ts: "2026-01-03T03:00:00Z", vwc_pct: NaN },
     { ts: "2026-01-03T03:00:00Z", temperature_c: 20 },
   ]} />);
-  const items = view.getAllByRole("listitem");
+  const list = view.container.querySelector<HTMLElement>('[data-testid="latest-device-list"]')!;
+  const items = within(list).getAllByRole("listitem");
   const a = items.find((item) => item.textContent?.includes("a"))!;
   expect(within(a).getByText("VWC 土壌").parentElement?.querySelector("time")).toHaveAttribute("datetime", "2026-01-02T03:00:00.000Z");
   expect(within(a).getByText("Bulk EC").parentElement?.querySelector("time")).toHaveAttribute("datetime", "2026-01-04T03:00:00.000Z");
@@ -21,12 +22,12 @@ it("shows overall and per-metric timestamps for each device", () => {
   expect(items.find((item) => item.textContent?.includes("b"))).toHaveTextContent("日時不明");
   expect(items.some((item) => item.textContent?.includes("装置番号なし"))).toBe(true);
   expect(items.some((item) => item.textContent?.includes("c"))).toBe(false);
-  expect(view.getByText(/更新遅延の判定ではありません/)).toBeInTheDocument();
+  expect(view.getAllByText(/更新遅延の判定ではありません/)).toHaveLength(2);
 });
 
 it("explains when there are no measurement rows", () => {
   const view = render(<LatestMeasurements rows={[]} />);
-  expect(view.getByText("測定日時を確認できません")).toBeInTheDocument();
+  expect(view.getAllByText("測定日時を確認できません")).toHaveLength(2);
 });
 
 it("shows only metrics relevant to the selected substrate", () => {
@@ -34,12 +35,24 @@ it("shows only metrics relevant to the selected substrate", () => {
     rows={[{ deviceId: "a", ts: "2026-01-02T03:00:00Z", vwc_pct: 12, vwc_rock_pct: 20, temperature_c: 22, ec_bulk_dsm: 0.4, battery_v: 3.2 }]}
     metrics={["vwc_rock_pct", "temperature_c", "battery_v"]}
   />);
-  const item = view.getByRole("listitem");
+  const list = view.container.querySelector<HTMLElement>('[data-testid="latest-device-list"]')!;
+  const item = within(list).getByRole("listitem");
   expect(within(item).getByText("VWC ロックウール")).toBeInTheDocument();
   expect(within(item).getByText("温度")).toBeInTheDocument();
   expect(within(item).getByText("電池電圧")).toBeInTheDocument();
   expect(within(item).queryByText("VWC 土壌")).not.toBeInTheDocument();
   expect(within(item).queryByText("Bulk EC")).not.toBeInTheDocument();
+});
+
+it("keeps the mobile status compact and expandable", () => {
+  const view = render(<LatestMeasurements rows={[
+    { deviceId: "a", ts: "2026-01-02T03:00:00Z", vwc_pct: 12 },
+  ]} />);
+  const summary = view.getByText(/1台・最新/);
+  const disclosure = summary.closest("details")!;
+  expect(disclosure).not.toHaveAttribute("open");
+  fireEvent.click(summary);
+  expect(disclosure).toHaveAttribute("open");
 });
 
 it("formats age without applying a stale-data threshold", () => {

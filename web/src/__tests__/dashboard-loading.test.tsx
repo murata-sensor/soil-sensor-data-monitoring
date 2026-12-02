@@ -8,7 +8,15 @@ import { DEFAULT_THEME, type SourceRow } from "../types";
 
 vi.mock("react-chartjs-2", () => ({ Line: () => null }));
 vi.mock("react-grid-layout", () => ({
-  ResponsiveGridLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ResponsiveGridLayout: ({ children, layouts, rowHeight }: {
+    children: ReactNode;
+    layouts?: Record<string, { i: string; x: number; y: number; w: number; h: number }[]>;
+    rowHeight?: number;
+  }) => (
+    <div data-testid="responsive-grid" data-layouts={JSON.stringify(layouts)} data-row-height={rowHeight}>
+      {children}
+    </div>
+  ),
   useContainerWidth: () => ({ width: 1200, containerRef: null }),
 }));
 
@@ -66,12 +74,40 @@ describe("dashboard loading without redundant source reads", () => {
     expect(screen.getByRole("heading", { name: "表示期間に測定データがありません" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "データの更新状況" })
       .querySelector("time")).toHaveAttribute("datetime", "2020-01-02T03:04:05.000Z");
+    const info = screen.getByText("測定項目・記録表");
+    expect(info.closest("details")).not.toHaveAttribute("open");
+    fireEvent.click(info);
+    expect(info.closest("details")).toHaveAttribute("open");
     const help = screen.getByText("測定項目の説明");
     expect(help.closest("details")).not.toHaveAttribute("open");
     fireEvent.click(help);
     expect(help.closest("details")).toHaveAttribute("open");
     expect(screen.getByText(/培地全体の体積に対する水の体積の割合/)).toBeVisible();
     expect(screen.getByText(/測定・推定方法はセンサーによって異なります/)).toBeVisible();
+  });
+
+  it("uses compact breakpoint layouts for the default stack without changing saved preferences", async () => {
+    const { view, registry } = fixture();
+    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    const screen = view();
+    await settled();
+
+    const layouts = JSON.parse(screen.getByTestId("responsive-grid").getAttribute("data-layouts")!);
+    expect(layouts.sm.map(({ x, y, w }: { x: number; y: number; w: number }) => ({ x, y, w }))).toEqual([
+      { x: 0, y: 0, w: 4 },
+      { x: 0, y: 4, w: 4 },
+      { x: 0, y: 8, w: 4 },
+      { x: 0, y: 12, w: 4 },
+      { x: 0, y: 16, w: 4 },
+    ]);
+    expect(layouts.lg.map(({ x, y, w }: { x: number; y: number; w: number }) => ({ x, y, w }))).toEqual([
+      { x: 0, y: 0, w: 6 },
+      { x: 6, y: 0, w: 6 },
+      { x: 0, y: 4, w: 6 },
+      { x: 6, y: 4, w: 6 },
+      { x: 0, y: 8, w: 6 },
+    ]);
+    expect(JSON.parse(localStorage.getItem(`soil-sensor-settings-${email}`)!)).not.toHaveProperty("layoutsBySource");
   });
 
   it("explains when the selected date range contains no measurements", async () => {

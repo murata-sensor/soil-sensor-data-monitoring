@@ -39,6 +39,47 @@ function MeasurementTime({ timestamp, now }: { timestamp: number | null; now: nu
   );
 }
 
+function DeviceMeasurementList({
+  devices, availableMetrics, deviceNames, now,
+}: {
+  devices: [string, DeviceMeasurements][];
+  availableMetrics: { field: NumericField; label: string }[];
+  deviceNames?: Record<string, string>;
+  now: number;
+}) {
+  if (devices.length === 0) return <p className="mt-2 text-sm">測定日時を確認できません</p>;
+
+  return (
+    <ul data-testid="latest-device-list" className="mt-2 space-y-2">
+      {devices.map(([id, device]) => (
+        <li key={id}>
+          <details className="group rounded-lg border border-slate-200 px-3 py-2">
+            <summary className="flex min-w-0 cursor-pointer list-none flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <span className="min-w-0 font-medium">{id ? deviceDisplayName(id, deviceNames) : "装置番号なし"}</span>
+              <span className="text-sm">
+                <MeasurementTime timestamp={device.latest} now={now} />
+              </span>
+              <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180">
+                <path d="m5 7.5 5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </summary>
+            <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 border-t border-slate-100 pt-3 sm:grid-cols-2">
+              {availableMetrics.map(({ field, label }) => (
+                <div key={field} className="flex min-w-0 flex-col gap-0.5">
+                  <dt className="text-xs font-medium text-slate-600">{label}</dt>
+                  <dd className="text-sm">
+                    <MeasurementTime timestamp={device.metrics[field] ?? null} now={now} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function LatestMeasurements({
   rows, deviceNames, metrics,
 }: { rows: NormalizedRow[]; deviceNames?: Record<string, string>; metrics?: Metric[] }) {
@@ -74,44 +115,33 @@ export function LatestMeasurements({
     };
   }, [rows, metrics]);
 
+  const latestTimestamp = devices.reduce<number | null>((latest, [, device]) => (
+    device.latest !== null && (latest === null || device.latest > latest) ? device.latest : latest
+  ), null);
+  const description = "取得済みデータ全体から表示します。経過時間は目安で、更新遅延の判定ではありません。日時はこの端末のタイムゾーンです。";
+
   return (
-    <section aria-labelledby="latest-measurements-title" className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-slate-800 shadow-sm">
-      <h2 id="latest-measurements-title" className="text-sm font-semibold">データの更新状況</h2>
-      <p className="mt-1 text-xs text-slate-600">
-        取得済みデータ全体から表示します。経過時間は目安で、更新遅延の判定ではありません。
-        日時はこの端末のタイムゾーンです。
-      </p>
-      {devices.length === 0 ? (
-        <p className="mt-2 text-sm">測定日時を確認できません</p>
-      ) : (
-        <ul className="mt-2 space-y-2">
-          {devices.map(([id, device]) => (
-            <li key={id}>
-              <details className="group rounded-lg border border-slate-200 px-3 py-2">
-                <summary className="flex min-w-0 cursor-pointer list-none flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                  <span className="min-w-0 font-medium">{id ? deviceDisplayName(id, deviceNames) : "装置番号なし"}</span>
-                  <span className="text-sm">
-                    <MeasurementTime timestamp={device.latest} now={now} />
-                  </span>
-                  <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180">
-                    <path d="m5 7.5 5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </summary>
-                <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 border-t border-slate-100 pt-3 sm:grid-cols-2">
-                  {availableMetrics.map(({ field, label }) => (
-                    <div key={field} className="flex min-w-0 flex-col gap-0.5">
-                      <dt className="text-xs font-medium text-slate-600">{label}</dt>
-                      <dd className="text-sm">
-                        <MeasurementTime timestamp={device.metrics[field] ?? null} now={now} />
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </details>
-            </li>
-          ))}
-        </ul>
-      )}
+    <section aria-labelledby="latest-measurements-title" className="mb-3 rounded-xl border border-slate-200 bg-white px-3 py-1 text-slate-800 shadow-sm md:mb-4 md:px-4 md:py-3">
+      <h2 id="latest-measurements-title" className="sr-only md:not-sr-only md:text-sm md:font-semibold">データの更新状況</h2>
+      <div className="hidden md:block">
+        <p className="mt-1 text-xs text-slate-600">{description}</p>
+        <DeviceMeasurementList devices={devices} availableMetrics={availableMetrics} deviceNames={deviceNames} now={now} />
+      </div>
+      <details className="group rounded-lg border border-slate-200 px-3 md:hidden">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
+          <span className="text-sm font-semibold">データの更新状況</span>
+          <span className="flex min-w-0 items-center gap-1 text-xs text-slate-600">
+            {devices.length === 0 ? "日時不明" : `${devices.length}台・最新 ${latestTimestamp === null ? "日時不明" : formatElapsed(latestTimestamp, now)}`}
+          </span>
+          <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180">
+            <path d="m5 7.5 5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </summary>
+        <div className="pb-3">
+          <p className="mt-1 text-xs text-slate-600">{description}</p>
+          <DeviceMeasurementList devices={devices} availableMetrics={availableMetrics} deviceNames={deviceNames} now={now} />
+        </div>
+      </details>
     </section>
   );
 }

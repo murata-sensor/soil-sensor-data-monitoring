@@ -59,12 +59,17 @@ it("saves names by source, shows the device number, and discards cancelled edits
   expect(JSON.parse(localStorage.getItem(key)!).deviceNamesBySource).toEqual({
     first: { device: "Greenhouse" }, second: { device: "Second location" },
   });
-  expect(within(view.getByRole("region", { name: "データの更新状況" })).getByText("Greenhouse (device)")).toBeInTheDocument();
+  const updates = view.getByRole("region", { name: "データの更新状況" });
+  const deviceList = updates.querySelector<HTMLElement>('[data-testid="latest-device-list"]')!;
+  expect(within(deviceList).getByText("Greenhouse (device)")).toBeInTheDocument();
   expect(view.getAllByTestId("chart")[0]).toHaveTextContent("Greenhouse (device)");
 
   fireEvent.change(view.getByRole("combobox", { name: "データソース：" }), { target: { value: "second" } });
-  await waitFor(() => expect(within(view.getByRole("region", { name: "データの更新状況" }))
-    .getByText("Second location (device)")).toBeInTheDocument());
+  await waitFor(() => {
+    const updatedList = view.getByRole("region", { name: "データの更新状況" })
+      .querySelector<HTMLElement>('[data-testid="latest-device-list"]')!;
+    expect(within(updatedList).getByText("Second location (device)")).toBeInTheDocument();
+  });
   fireEvent.change(view.getByRole("combobox", { name: "表示期間：" }), { target: { value: "last7d" } });
   fireEvent.click(view.getByRole("button", { name: "設定" }));
   expect(view.getByRole("textbox", { name: "device の表示名" })).toHaveValue("Second location");

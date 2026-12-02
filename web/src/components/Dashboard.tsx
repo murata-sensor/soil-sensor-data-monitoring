@@ -883,8 +883,13 @@ export default function Dashboard() {
             {selected?.schemaType === "m5stack" && rows !== null && !error && (
               <>
                 <LatestMeasurements rows={rows} deviceNames={deviceNames} metrics={measurementMetrics} />
-                <MeasurementHelp />
-                <MeasurementTable key={selectedSourceId} rows={filteredRows} deviceNames={deviceNames} />
+                <details className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-sm">
+                  <summary className="cursor-pointer font-semibold">測定項目・記録表</summary>
+                  <div className="mt-3 space-y-3">
+                    <MeasurementHelp />
+                    <MeasurementTable key={selectedSourceId} rows={filteredRows} deviceNames={deviceNames} />
+                  </div>
+                </details>
               </>
             )}
             {!selected && allowed.length === 0 && !error && (
@@ -1037,6 +1042,8 @@ function GridContainer({ layout, panels, filteredRows, visibleEvents, colors, se
   readOnly?: boolean;
 }) {
   const { width, containerRef } = useContainerWidth();
+  const viewportWidth = typeof window === "undefined" ? width : window.innerWidth;
+  const rowHeight = viewportWidth < 640 ? 52 : viewportWidth < 1024 ? 64 : 68;
 
   // Build merged layout: chart panels + user text/chart panels
   const mergedLayout = useMemo(() => {
@@ -1052,17 +1059,52 @@ function GridContainer({ layout, panels, filteredRows, visibleEvents, colors, se
     return [...layout, ...textLayouts];
   }, [layout, userTextPanels]);
 
+  const responsiveLayouts = useMemo(() => {
+    const ordered = [...mergedLayout].sort((a, b) => a.y - b.y || a.x - b.x);
+    const isDefaultStack = userTextPanels.length === 0
+      && panels.length === mergedLayout.length
+      && panels.every((panel) => !panel.id.startsWith("user-"))
+      && ordered.length >= 3
+      && ordered.every((item, index) => (
+        item.x === 0 && item.y === index * 4 && item.h === 4 && (item.w === 4 || item.w === 12)
+      ));
+
+    if (!isDefaultStack) return { lg: mergedLayout, md: mergedLayout, sm: mergedLayout };
+
+    return {
+      lg: ordered.map((item, index) => ({
+        ...item, x: (index % 2) * 6, y: Math.floor(index / 2) * 4, w: 6,
+      })),
+      md: ordered.map((item, index) => ({
+        ...item, x: (index % 2) * 4, y: Math.floor(index / 2) * 4, w: 4,
+      })),
+      sm: ordered.map((item, index) => ({
+        ...item, x: 0, y: index * 4, w: 4,
+      })),
+    };
+  }, [mergedLayout, panels, userTextPanels.length]);
+
+  const handleResponsiveLayoutChange = useCallback((nextLayout: Layout) => {
+    const matchesResponsiveLayout = Object.values(responsiveLayouts).some((expected) => (
+      nextLayout.length === expected.length && nextLayout.every((item) => {
+        const match = expected.find((candidate) => candidate.i === item.i);
+        return match && match.x === item.x && match.y === item.y && match.w === item.w && match.h === item.h;
+      })
+    ));
+    if (!matchesResponsiveLayout) onLayoutChange(nextLayout);
+  }, [onLayoutChange, responsiveLayouts]);
+
   return (
     <div ref={containerRef as React.Ref<HTMLDivElement>}>
       {width > 0 && (
         <ResponsiveGridLayout
           width={width}
           className="layout"
-          layouts={{ lg: mergedLayout, md: mergedLayout, sm: mergedLayout }}
+          layouts={responsiveLayouts}
           breakpoints={{ lg: 996, md: 768, sm: 480 }}
           cols={{ lg: 12, md: 8, sm: 4 }}
-          rowHeight={80}
-          onLayoutChange={readOnly ? undefined : onLayoutChange}
+          rowHeight={rowHeight}
+          onLayoutChange={readOnly ? undefined : handleResponsiveLayoutChange}
           dragConfig={{ handle: ".panel-drag-handle", enabled: !readOnly }}
         >
           {panels.map((p) => (
