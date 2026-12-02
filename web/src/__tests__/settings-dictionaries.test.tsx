@@ -69,6 +69,18 @@ afterEach(() => {
 });
 
 describe("dashboard dictionaries with identifiers matching inherited object keys", () => {
+  it("uses the latest finite gauge value for the selected device", () => {
+    const view = render(<CustomLayoutDashboard layout={{
+      sourceId: source.sourceId,
+      panels: [{ type: "gauge", id: "gauge", title: "Battery", deviceFilter: ["device-a"], position }],
+    }} rows={[
+      { ts: "2026-01-01T00:00:00Z", deviceId: "device-a", battery_v: 3.2 },
+      { ts: "2026-01-02T00:00:00Z", deviceId: "device-a", battery_v: NaN },
+      { ts: "2026-01-03T00:00:00Z", deviceId: "device-b", battery_v: 3.5 },
+    ]} events={[]} />);
+    expect(view.getByText("3.200")).toBeInTheDocument();
+  });
+
   it.each([390, 847, 1100])("stacks custom panels in configuration order at %spx without saving a layout", (width) => {
     containerWidth.value = width;
     const onLayoutChange = vi.fn();

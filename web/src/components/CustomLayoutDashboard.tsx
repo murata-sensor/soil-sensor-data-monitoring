@@ -447,7 +447,7 @@ function GaugePanel({
     let latestTs = 0;
     for (const r of filtered) {
       const v = (r as Record<string, unknown>)[metric];
-      if (typeof v !== "number" || !r.ts) continue;
+      if (typeof v !== "number" || !Number.isFinite(v) || !r.ts) continue;
       const ts = parseTs(r.ts);
       if (!Number.isFinite(ts)) continue;
       if (seenTs.has(ts)) continue; // skip duplicate timestamps

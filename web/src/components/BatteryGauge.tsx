@@ -37,7 +37,7 @@ export function BatteryGauge({ value, ranges, title }: BatteryGaugeProps) {
     const x2 = cx + radius * Math.cos(endAngle);
     const y2 = cy - radius * Math.sin(endAngle);
     const largeArc = startAngle - endAngle > Math.PI ? 1 : 0;
-    return `M ${x1} ${y1} A ${radius} ${radius} 0 ${largeArc} 0 ${x2} ${y2}`;
+    return `M ${x1} ${y1} A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2}`;
   }
 
   // Zone arcs
@@ -57,46 +57,42 @@ export function BatteryGauge({ value, ranges, title }: BatteryGaugeProps) {
           {title}
         </div>
       )}
-      <svg viewBox={`0 0 ${vw} ${vh}`} className="w-full flex-1 max-h-full" preserveAspectRatio="xMidYMid meet">
-        {/* Red zone */}
-        <path
-          d={arcPath(Math.PI, redEnd)}
-          fill="none"
-          stroke="#dc2626"
-          strokeWidth={strokeWidth}
-          strokeLinecap="butt"
-        />
-        {/* Yellow zone */}
-        <path
-          d={arcPath(redEnd, yellowEnd)}
-          fill="none"
-          stroke="#eab308"
-          strokeWidth={strokeWidth}
-          strokeLinecap="butt"
-        />
-        {/* Green zone */}
-        <path
-          d={arcPath(yellowEnd, 0)}
-          fill="none"
-          stroke="#16a34a"
-          strokeWidth={strokeWidth}
-          strokeLinecap="butt"
-        />
-        {/* Needle */}
-        {value !== null && (
-          <>
+      {value === null ? (
+        <div className="flex flex-1 items-center text-sm">データなし</div>
+      ) : (
+        <>
+          <svg viewBox={`0 0 ${vw} ${vh}`} className="w-full flex-1 min-h-0" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+            <path
+              d={arcPath(Math.PI, redEnd)}
+              fill="none"
+              stroke="#dc2626"
+              strokeWidth={strokeWidth}
+              strokeLinecap="butt"
+            />
+            <path
+              d={arcPath(redEnd, yellowEnd)}
+              fill="none"
+              stroke="#eab308"
+              strokeWidth={strokeWidth}
+              strokeLinecap="butt"
+            />
+            <path
+              d={arcPath(yellowEnd, 0)}
+              fill="none"
+              stroke="#16a34a"
+              strokeWidth={strokeWidth}
+              strokeLinecap="butt"
+            />
             <line
               x1={cx} y1={cy} x2={nx} y2={ny}
               stroke="#ffffff" strokeWidth={2.5}
             />
             <circle cx={cx} cy={cy} r={4} fill="#ffffff" />
-          </>
-        )}
-      </svg>
-      {value !== null && (
-        <div className="text-sm font-mono font-bold">
-          {value.toFixed(3)}
-        </div>
+          </svg>
+          <div className="text-sm font-mono font-bold">
+            {value.toFixed(3)}
+          </div>
+        </>
       )}
     </div>
   );
