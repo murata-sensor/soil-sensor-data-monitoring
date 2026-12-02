@@ -308,6 +308,11 @@ export default function Dashboard() {
     return [...theme.panels, ...(SCHEMA_EXTRA_PANELS[selected.schemaType] || [])];
   }, [selected, theme.panels, settings?.substrateTypes]);
 
+  const measurementMetrics = useMemo(
+    () => [...new Set(panels.flatMap((panel) => panel.metrics ?? [panel.metric]))],
+    [panels],
+  );
+
   const visibleEvents = useMemo(
     () => (selected ? events : []),
     [selected, events],
@@ -877,7 +882,7 @@ export default function Dashboard() {
           <>
             {selected?.schemaType === "m5stack" && rows !== null && !error && (
               <>
-                <LatestMeasurements rows={rows} deviceNames={deviceNames} />
+                <LatestMeasurements rows={rows} deviceNames={deviceNames} metrics={measurementMetrics} />
                 <MeasurementHelp />
                 <MeasurementTable key={selectedSourceId} rows={filteredRows} deviceNames={deviceNames} />
               </>

@@ -1,28 +1,49 @@
 import { afterEach, expect, it } from "vitest";
 import { cleanup, render, within } from "@testing-library/react";
-import { LatestMeasurements } from "../components/LatestMeasurements";
+import { formatElapsed, LatestMeasurements } from "../components/LatestMeasurements";
 
 afterEach(cleanup);
 
-it("shows the latest valid measurement time per device, independently of row order", () => {
+it("shows overall and per-metric timestamps for each device", () => {
   const view = render(<LatestMeasurements rows={[
     { deviceId: "a", ts: "2026-01-02T03:00:00Z", vwc_pct: 0 },
     { deviceId: "a", ts: "2026-01-01T03:00:00Z", vwc_pct: 30 },
-    { deviceId: "a", ts: "2026-01-04T03:00:00Z", rssi_dbm: -70 },
+    { deviceId: "a", ts: "2026-01-04T03:00:00Z", ec_bulk_dsm: 0.4 },
     { deviceId: "b", ts: "invalid", battery_v: 3.2 },
     { deviceId: "c", ts: "2026-01-03T03:00:00Z", vwc_pct: NaN },
     { ts: "2026-01-03T03:00:00Z", temperature_c: 20 },
   ]} />);
   const items = view.getAllByRole("listitem");
-  const a = items.find((item) => item.textContent?.startsWith("a："))!;
-  expect(within(a).getByText(/2026/).closest("time")).toHaveAttribute("datetime", "2026-01-02T03:00:00.000Z");
-  expect(items.find((item) => item.textContent?.startsWith("b："))).toHaveTextContent("b：日時不明");
-  expect(view.getByText(/装置番号なし/)).toBeInTheDocument();
-  expect(items.some((item) => item.textContent?.startsWith("c："))).toBe(false);
-  expect(view.getByText(/表示期間には連動せず/)).toBeInTheDocument();
+  const a = items.find((item) => item.textContent?.includes("a"))!;
+  expect(within(a).getByText("VWC 土壌").parentElement?.querySelector("time")).toHaveAttribute("datetime", "2026-01-02T03:00:00.000Z");
+  expect(within(a).getByText("Bulk EC").parentElement?.querySelector("time")).toHaveAttribute("datetime", "2026-01-04T03:00:00.000Z");
+  expect(within(a).getByText("電池電圧").parentElement?.querySelector("time")).toBeNull();
+  expect(items.find((item) => item.textContent?.includes("b"))).toHaveTextContent("日時不明");
+  expect(items.some((item) => item.textContent?.includes("装置番号なし"))).toBe(true);
+  expect(items.some((item) => item.textContent?.includes("c"))).toBe(false);
+  expect(view.getByText(/更新遅延の判定ではありません/)).toBeInTheDocument();
 });
 
 it("explains when there are no measurement rows", () => {
   const view = render(<LatestMeasurements rows={[]} />);
   expect(view.getByText("測定日時を確認できません")).toBeInTheDocument();
+});
+
+it("shows only metrics relevant to the selected substrate", () => {
+  const view = render(<LatestMeasurements
+    rows={[{ deviceId: "a", ts: "2026-01-02T03:00:00Z", vwc_pct: 12, vwc_rock_pct: 20, temperature_c: 22, ec_bulk_dsm: 0.4, battery_v: 3.2 }]}
+    metrics={["vwc_rock_pct", "temperature_c", "battery_v"]}
+  />);
+  const item = view.getByRole("listitem");
+  expect(within(item).getByText("VWC ロックウール")).toBeInTheDocument();
+  expect(within(item).getByText("温度")).toBeInTheDocument();
+  expect(within(item).getByText("電池電圧")).toBeInTheDocument();
+  expect(within(item).queryByText("VWC 土壌")).not.toBeInTheDocument();
+  expect(within(item).queryByText("Bulk EC")).not.toBeInTheDocument();
+});
+
+it("formats age without applying a stale-data threshold", () => {
+  const now = Date.parse("2026-12-02T12:00:00Z");
+  expect(formatElapsed(now - 210 * 86400000, now)).toBe("210日前");
+  expect(formatElapsed(now + 1000, now)).toBe("未来日時");
 });

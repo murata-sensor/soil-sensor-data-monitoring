@@ -48,7 +48,7 @@ it("saves names by source, shows the device number, and discards cancelled edits
   useApp.getState().setSelectedSource(null);
   useApp.getState().setUser({ email, idToken: "synthetic-token" });
   const view = render(<Dashboard />);
-  await view.findByRole("region", { name: "装置ごとの最新測定日時" });
+  await view.findByRole("region", { name: "データの更新状況" });
   fireEvent.click(view.getByRole("button", { name: "設定" }));
   fireEvent.change(view.getByRole("textbox", { name: "device の表示名" }), { target: { value: "  Greenhouse  " } });
   fireEvent.click(view.getByRole("button", { name: "キャンセル" }));
@@ -59,11 +59,11 @@ it("saves names by source, shows the device number, and discards cancelled edits
   expect(JSON.parse(localStorage.getItem(key)!).deviceNamesBySource).toEqual({
     first: { device: "Greenhouse" }, second: { device: "Second location" },
   });
-  expect(within(view.getByRole("region", { name: "装置ごとの最新測定日時" })).getByText("Greenhouse (device)")).toBeInTheDocument();
+  expect(within(view.getByRole("region", { name: "データの更新状況" })).getByText("Greenhouse (device)")).toBeInTheDocument();
   expect(view.getAllByTestId("chart")[0]).toHaveTextContent("Greenhouse (device)");
 
   fireEvent.change(view.getByRole("combobox", { name: "データソース：" }), { target: { value: "second" } });
-  await waitFor(() => expect(within(view.getByRole("region", { name: "装置ごとの最新測定日時" }))
+  await waitFor(() => expect(within(view.getByRole("region", { name: "データの更新状況" }))
     .getByText("Second location (device)")).toBeInTheDocument());
   fireEvent.change(view.getByRole("combobox", { name: "表示期間：" }), { target: { value: "last7d" } });
   fireEvent.click(view.getByRole("button", { name: "設定" }));

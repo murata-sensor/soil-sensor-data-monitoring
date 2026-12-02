@@ -2,43 +2,112 @@ import { useMemo } from "react";
 import { format } from "date-fns";
 import type { NormalizedRow, NumericField } from "../adapters/normalized";
 import { deviceDisplayName, parseTs } from "../settings";
+import type { Metric } from "../types";
 
-const MEASUREMENT_FIELDS: NumericField[] = [
-  "temperature_c", "vwc_pct", "vwc_coco_pct", "vwc_rock_pct",
-  "ec_bulk_dsm", "ec_pore_dsm", "ec_pore_coco_dsm", "battery_v",
+const MEASUREMENT_FIELDS: { field: NumericField; label: string }[] = [
+  { field: "temperature_c", label: "温度" },
+  { field: "vwc_pct", label: "VWC 土壌" },
+  { field: "vwc_rock_pct", label: "VWC ロックウール" },
+  { field: "vwc_coco_pct", label: "VWC ココピート" },
+  { field: "ec_bulk_dsm", label: "Bulk EC" },
+  { field: "ec_pore_dsm", label: "Pore EC" },
+  { field: "ec_pore_coco_dsm", label: "Pore EC ココピート" },
+  { field: "battery_v", label: "電池電圧" },
 ];
 
-export function LatestMeasurements({ rows, deviceNames }: { rows: NormalizedRow[]; deviceNames?: Record<string, string> }) {
-  const devices = useMemo(() => {
-    const latest = new Map<string, number | null>();
+interface DeviceMeasurements {
+  latest: number | null;
+  metrics: Partial<Record<NumericField, number | null>>;
+}
+
+export function formatElapsed(timestamp: number, now: number): string {
+  const difference = now - timestamp;
+  if (difference < 0) return "未来日時";
+  if (difference < 60_000) return "1分未満";
+  if (difference < 3_600_000) return `${Math.floor(difference / 60_000)}分前`;
+  if (difference < 86_400_000) return `${Math.floor(difference / 3_600_000)}時間前`;
+  return `${Math.floor(difference / 86_400_000)}日前`;
+}
+
+function MeasurementTime({ timestamp, now }: { timestamp: number | null; now: number }) {
+  if (timestamp === null) return <span>日時不明</span>;
+  return (
+    <span className="flex flex-wrap items-baseline gap-x-2">
+      <time dateTime={new Date(timestamp).toISOString()}>{format(timestamp, "yyyy/MM/dd HH:mm:ss")}</time>
+      <span className="text-xs text-slate-600">{formatElapsed(timestamp, now)}</span>
+    </span>
+  );
+}
+
+export function LatestMeasurements({
+  rows, deviceNames, metrics,
+}: { rows: NormalizedRow[]; deviceNames?: Record<string, string>; metrics?: Metric[] }) {
+  const now = Date.now();
+
+  const { devices, availableMetrics } = useMemo(() => {
+    const latestByDevice = new Map<string, DeviceMeasurements>();
+    const metricSet = metrics ? new Set(metrics) : null;
+    const fields = MEASUREMENT_FIELDS.filter(({ field }) =>
+      (!metricSet || metricSet.has(field)) && rows.some((row) => Number.isFinite(row[field])));
     for (const row of rows) {
-      if (!MEASUREMENT_FIELDS.some((field) => Number.isFinite(row[field]))) continue;
+      const measurements = fields.filter(({ field }) => Number.isFinite(row[field]));
+      if (!measurements.length) continue;
       const id = row.deviceId?.trim() || "";
+      let device = latestByDevice.get(id);
+      if (!device) {
+        device = { latest: null, metrics: {} };
+        latestByDevice.set(id, device);
+      }
       const timestamp = row.ts ? parseTs(row.ts) : NaN;
-      if (!latest.has(id)) latest.set(id, null);
-      const previous = latest.get(id);
-      if (Number.isFinite(timestamp) && (previous == null || timestamp > previous)) {
-        latest.set(id, timestamp);
+      if (!Number.isFinite(timestamp)) continue;
+      if (device.latest === null || timestamp > device.latest) device.latest = timestamp;
+      for (const { field } of measurements) {
+        const previous = device.metrics[field];
+        if (previous === undefined || previous === null || timestamp > previous) {
+          device.metrics[field] = timestamp;
+        }
       }
     }
-    return [...latest.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [rows]);
+    return {
+      devices: [...latestByDevice.entries()].sort(([a], [b]) => a.localeCompare(b)),
+      availableMetrics: fields,
+    };
+  }, [rows, metrics]);
 
   return (
     <section aria-labelledby="latest-measurements-title" className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-slate-800 shadow-sm">
-      <h2 id="latest-measurements-title" className="text-sm font-semibold">装置ごとの最新測定日時</h2>
+      <h2 id="latest-measurements-title" className="text-sm font-semibold">データの更新状況</h2>
       <p className="mt-1 text-xs text-slate-600">
-        取得済みデータ全体から、温度・含水率・EC・電池電圧のいずれかがある行の最新日時を表示します。
-        各項目の最新日時とは限りません。表示期間には連動せず、時刻はこの端末のタイムゾーンです。
+        取得済みデータ全体から表示します。経過時間は目安で、更新遅延の判定ではありません。
+        日時はこの端末のタイムゾーンです。
       </p>
       {devices.length === 0 ? (
         <p className="mt-2 text-sm">測定日時を確認できません</p>
       ) : (
-        <ul className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-          {devices.map(([id, timestamp]) => (
+        <ul className="mt-2 space-y-2">
+          {devices.map(([id, device]) => (
             <li key={id}>
-              <span className="font-medium">{id ? deviceDisplayName(id, deviceNames) : "装置番号なし"}</span>{"："}
-              {timestamp === null ? "日時不明" : <time dateTime={new Date(timestamp).toISOString()}>{format(timestamp, "yyyy/MM/dd HH:mm:ss")}</time>}
+              <details className="group rounded-lg border border-slate-200 px-3 py-2">
+                <summary className="flex min-w-0 cursor-pointer list-none flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <span className="min-w-0 font-medium">{id ? deviceDisplayName(id, deviceNames) : "装置番号なし"}</span>
+                  <span className="text-sm">
+                    <MeasurementTime timestamp={device.latest} now={now} />
+                  </span>
+                  <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180">
+                    <path d="m5 7.5 5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </summary>
+                <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 border-t border-slate-100 pt-3 sm:grid-cols-2">
+                  {availableMetrics.map(({ field, label }) => (
+                    <div key={field} className="flex min-w-0 flex-col gap-0.5">
+                      <dt className="text-xs font-medium text-slate-600">{label}</dt>
+                      <dd className="text-sm">
+                        <MeasurementTime timestamp={device.metrics[field] ?? null} now={now} />
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
             </li>
           ))}
         </ul>

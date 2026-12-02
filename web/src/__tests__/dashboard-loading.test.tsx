@@ -64,7 +64,7 @@ describe("dashboard loading without redundant source reads", () => {
     const screen = view();
     await settled();
     expect(screen.getByRole("heading", { name: "表示期間に測定データがありません" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "装置ごとの最新測定日時" })
+    expect(screen.getByRole("region", { name: "データの更新状況" })
       .querySelector("time")).toHaveAttribute("datetime", "2020-01-02T03:04:05.000Z");
     const help = screen.getByText("測定項目の説明");
     expect(help.closest("details")).not.toHaveAttribute("open");
