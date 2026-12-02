@@ -899,8 +899,22 @@ export default function Dashboard() {
               <section role="status" className="mx-auto my-6 max-w-xl rounded-xl border border-slate-200 bg-white p-5 text-center shadow-sm">
                 <h2 className="text-base font-semibold text-slate-800">表示期間に測定データがありません</h2>
                 <p className="mt-2 text-sm text-slate-600">
-                  表示期間を広げるか、別のシートを選択してください。新しい測定データがまだ届いていない場合は、取り込み状況も確認してください。
+                  {rows.length > 0 && settings?.dateRange.type !== "all"
+                    ? "選択した期間には記録がありません。取得済みデータ全体を表示して記録のある期間を確認できます。"
+                    : "表示期間を広げるか、別のシートを選択してください。新しい測定データがまだ届いていない場合は、取り込み状況も確認してください。"}
                 </p>
+                {rows.length > 0 && settings?.dateRange.type !== "all" && (
+                  <button
+                    type="button"
+                    className="mt-4 min-h-11 rounded-lg bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700"
+                    onClick={() => {
+                      setYearOverride(null);
+                      updateSettings({ dateRange: { type: "all" } });
+                    }}
+                  >
+                    全期間を表示
+                  </button>
+                )}
               </section>
             )}
             {!isViewMode && (

@@ -79,6 +79,23 @@ describe("dashboard loading without redundant source reads", () => {
     const screen = view();
     await settled();
     expect(screen.getByRole("heading", { name: "表示期間に測定データがありません" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "全期間を表示" })).not.toBeInTheDocument();
+  });
+
+  it("offers a one-tap jump to all loaded data when a selected period is empty", async () => {
+    const { view, registry, data } = fixture();
+    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify({ dateRange: { type: "last7d" } }));
+    data.mockImplementation(async (source) => ({
+      source, rows: [{ deviceId: "device-a", ts: "2020-01-02T03:04:05Z", vwc_pct: 12 }],
+    }));
+    const screen = view();
+    await settled();
+    const range = screen.getByRole("combobox", { name: "表示期間：" });
+    expect(range).toHaveValue("last7d");
+    fireEvent.click(screen.getByRole("button", { name: "全期間を表示" }));
+    await waitFor(() => expect(range).toHaveValue("all"));
+    expect(screen.queryByRole("heading", { name: "表示期間に測定データがありません" })).not.toBeInTheDocument();
   });
 
   it("finishes loading and explains when no data sources are available", async () => {
