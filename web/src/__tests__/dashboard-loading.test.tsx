@@ -54,6 +54,20 @@ afterEach(() => {
 });
 
 describe("dashboard loading without redundant source reads", () => {
+  it("shows M5Stack latest times from loaded data even outside the selected period", async () => {
+    const { view, registry, data } = fixture();
+    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify({ dateRange: { type: "last7d" } }));
+    data.mockImplementation(async (source) => ({
+      source, rows: [{ deviceId: "device-a", ts: "2020-01-02T03:04:05Z", vwc_pct: 12 }],
+    }));
+    const screen = view();
+    await settled();
+    expect(screen.getByRole("heading", { name: "表示期間に測定データがありません" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "装置ごとの最新測定日時" })
+      .querySelector("time")).toHaveAttribute("datetime", "2020-01-02T03:04:05.000Z");
+  });
+
   it("explains when the selected date range contains no measurements", async () => {
     const { view } = fixture();
     const screen = view();

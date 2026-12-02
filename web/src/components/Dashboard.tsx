@@ -31,6 +31,7 @@ import {
 import type { LayoutConfig, TextPanelConfig } from "../layoutConfig";
 import { generateDeviceColumnLayout, selectLayoutForYear } from "../layoutConfig";
 import { CustomLayoutDashboard } from "./CustomLayoutDashboard";
+import { LatestMeasurements } from "./LatestMeasurements";
 import type { Metric } from "../types";
 import { toCsv } from "../csv";
 
@@ -870,6 +871,9 @@ export default function Dashboard() {
           <DashboardSkeleton count={skeletonCount} />
         ) : (
           <>
+            {selected?.schemaType === "m5stack" && rows !== null && !error && (
+              <LatestMeasurements rows={rows} />
+            )}
             {!selected && allowed.length === 0 && !error && (
               <section role="status" className="mx-auto my-8 max-w-xl rounded-xl border border-amber-200 bg-amber-50 p-6 text-center">
                 <h2 className="text-base font-semibold text-slate-800">利用できるデータソースがありません</h2>
