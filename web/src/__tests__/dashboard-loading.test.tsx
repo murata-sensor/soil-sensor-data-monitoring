@@ -66,6 +66,12 @@ describe("dashboard loading without redundant source reads", () => {
     expect(screen.getByRole("heading", { name: "表示期間に測定データがありません" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "装置ごとの最新測定日時" })
       .querySelector("time")).toHaveAttribute("datetime", "2020-01-02T03:04:05.000Z");
+    const help = screen.getByText("測定項目の説明");
+    expect(help.closest("details")).not.toHaveAttribute("open");
+    fireEvent.click(help);
+    expect(help.closest("details")).toHaveAttribute("open");
+    expect(screen.getByText(/培地全体の体積に対する水の体積の割合/)).toBeVisible();
+    expect(screen.getByText(/測定・推定方法はセンサーによって異なります/)).toBeVisible();
   });
 
   it("explains when the selected date range contains no measurements", async () => {

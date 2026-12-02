@@ -32,6 +32,7 @@ import type { LayoutConfig, TextPanelConfig } from "../layoutConfig";
 import { generateDeviceColumnLayout, selectLayoutForYear } from "../layoutConfig";
 import { CustomLayoutDashboard } from "./CustomLayoutDashboard";
 import { LatestMeasurements } from "./LatestMeasurements";
+import { MeasurementHelp } from "./MeasurementHelp";
 import type { Metric } from "../types";
 import { toCsv } from "../csv";
 
@@ -874,7 +875,10 @@ export default function Dashboard() {
         ) : (
           <>
             {selected?.schemaType === "m5stack" && rows !== null && !error && (
-              <LatestMeasurements rows={rows} deviceNames={deviceNames} />
+              <>
+                <LatestMeasurements rows={rows} deviceNames={deviceNames} />
+                <MeasurementHelp />
+              </>
             )}
             {!selected && allowed.length === 0 && !error && (
               <section role="status" className="mx-auto my-8 max-w-xl rounded-xl border border-amber-200 bg-amber-50 p-6 text-center">
