@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveGaugeRanges, selectLayoutForYear, type LayoutConfig } from "../layoutConfig";
 import { parseLayouts } from "../api/sheets";
-import { dateRangeToMs, loadSettings, saveSettings, withSourceLayout, type DateRange, type UserSettings } from "../settings";
+import { dateRangeToMs, loadSettings, saveSettings, switchSubstrateLayout, withSourceLayout, type DateRange, type UserSettings } from "../settings";
 
 const layout = [{ i: "vwc", x: 0, y: 0, w: 12, h: 4 }];
 
@@ -243,6 +243,21 @@ describe("damaged stored dashboard settings", () => {
 });
 
 describe("source-specific dashboard layouts", () => {
+  it("does not restore an old layout after the active substrate layout is reset", () => {
+    const initial = { layoutsBySource: {}, layoutsBySubstrate: { source: { soil: layout } } };
+    const away = switchSubstrateLayout(initial, "source", "soil", "rockwool");
+    const back = switchSubstrateLayout(away, "source", "rockwool", "soil");
+    expect(back.layoutsBySource).toEqual({});
+    expect(back.layoutsBySubstrate.source.soil).toBeUndefined();
+  });
+
+  it("validates stored substrate layouts without losing valid entries", () => {
+    localStorage.setItem(key("viewer@example.test"), JSON.stringify({
+      layoutsBySubstrate: { source: { soil: layout, rockwool: "broken", unknown: layout }, bad: null },
+    }));
+    expect(loadSettings("viewer@example.test").layoutsBySubstrate).toEqual({ source: { soil: layout } });
+  });
+
   it("uses a shared gauge range unless a panel overrides it", () => {
     const shared: LayoutConfig = { sourceId: "source-a", batteryRanges: [2, 2.6, 3.1, 3.6], panels: [] };
     expect(resolveGaugeRanges({ type: "gauge", id: "first", title: "Battery", position: { x: 0, y: 0, w: 2, h: 2 } }, shared))

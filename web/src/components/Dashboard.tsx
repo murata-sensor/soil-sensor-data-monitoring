@@ -26,7 +26,7 @@ import { ConsentRequiredError, requestConsentToken, signOut } from "../auth/goog
 import {
   type DateRangeType, type DeviceColorMap, type LayoutPreset,
   type PanelSettings, type UserChartPanel, type UserSettings,
-  dateRangeToMs, getOwnValue, loadSettings, parseTs, saveSettings, withSourceLayout,
+  dateRangeToMs, getOwnValue, loadSettings, parseTs, saveSettings, switchSubstrateLayout, withSourceLayout,
 } from "../settings";
 import type { LayoutConfig, TextPanelConfig } from "../layoutConfig";
 import { generateDeviceColumnLayout, selectLayoutForYear } from "../layoutConfig";
@@ -589,8 +589,15 @@ export default function Dashboard() {
   }, [settings, selectedSourceId, updateSettings]);
 
   const handleLoadPreset = useCallback((preset: LayoutPreset) => {
+    let layouts = { layoutsBySource: settings!.layoutsBySource, layoutsBySubstrate: settings!.layoutsBySubstrate };
+    for (const [sourceId, substrate] of Object.entries(preset.substrateTypes)) {
+      layouts = switchSubstrateLayout(
+        layouts, sourceId, getOwnValue(settings!.substrateTypes, sourceId) ?? "soil", substrate,
+      );
+    }
     updateSettings({
-      layoutsBySource: withSourceLayout(settings!.layoutsBySource, preset.sourceId, preset.layout),
+      ...layouts,
+      layoutsBySource: withSourceLayout(layouts.layoutsBySource, preset.sourceId, preset.layout),
       selectedSourceId: preset.sourceId,
       ftpSheetName: preset.ftpSheetName,
       substrateTypes: { ...settings!.substrateTypes, ...preset.substrateTypes },
@@ -723,9 +730,9 @@ export default function Dashboard() {
                         ...settings!.substrateTypes,
                         [selected.sourceId]: val,
                       },
-                      // Reset layout when switching substrate to avoid stale panel ids
-                      layoutsBySource: withSourceLayout(
-                        settings!.layoutsBySource, selected.sourceId, null,
+                      ...switchSubstrateLayout(
+                        settings!, selected.sourceId,
+                        getOwnValue(settings!.substrateTypes, selected.sourceId) ?? "soil", val,
                       ),
                     });
                   }}

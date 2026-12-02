@@ -122,4 +122,54 @@ describe("dashboard recovery from damaged stored settings", () => {
     await expectUsableDashboard(view);
     expect(view.getByRole("option", { name: "一般土壌" })).toHaveProperty("selected", true);
   });
+
+  it("preserves each substrate's saved layout across switches and reloads", async () => {
+    const soil = [{ i: "vwc", x: 0, y: 3, w: 6, h: 4 }];
+    const rock = [{ i: "vwc_rock", x: 0, y: 5, w: 8, h: 4 }];
+    const other = [{ i: "vwc", x: 2, y: 2, w: 6, h: 4 }];
+    const view = fixture({
+      layoutsBySource: { [defaultSource.sourceId]: soil, other },
+      layoutsBySubstrate: { [defaultSource.sourceId]: { rockwool: rock } },
+    });
+    await waitFor(() => expect(view.getByRole("combobox", { name: "培地：" })).toBeInTheDocument());
+    const substrate = view.getByRole("combobox", { name: "培地：" });
+    const saved = () => JSON.parse(localStorage.getItem("soil-sensor-settings-viewer@example.test")!);
+
+    fireEvent.change(substrate, { target: { value: "rockwool" } });
+    expect(saved().layoutsBySource).toEqual({ [defaultSource.sourceId]: rock, other });
+    expect(saved().layoutsBySubstrate[defaultSource.sourceId].soil).toEqual(soil);
+    fireEvent.change(substrate, { target: { value: "soil" } });
+    expect(saved().layoutsBySource).toEqual({ [defaultSource.sourceId]: soil, other });
+    expect(saved().layoutsBySubstrate[defaultSource.sourceId].rockwool).toEqual(rock);
+
+    view.unmount();
+    const reloaded = render(<Dashboard />);
+    await waitFor(() => expect(reloaded.getByRole("combobox", { name: "培地：" })).toHaveValue("soil"));
+    fireEvent.change(reloaded.getByRole("combobox", { name: "培地：" }), { target: { value: "rockwool" } });
+    expect(saved().layoutsBySource[defaultSource.sourceId]).toEqual(rock);
+  });
+
+  it("preserves previous layouts when a preset changes substrates", async () => {
+    const soil = [{ i: "vwc", x: 0, y: 3, w: 6, h: 4 }];
+    const other = [{ i: "vwc", x: 0, y: 2, w: 6, h: 4 }];
+    const presetLayout = [{ i: "vwc_rock", x: 0, y: 4, w: 8, h: 4 }];
+    const view = fixture({
+      layoutsBySource: { [defaultSource.sourceId]: soil, other },
+      savedPresets: [{
+        id: "preset", name: "Rock", createdAt: "2026-01-01T00:00:00Z",
+        sourceId: defaultSource.sourceId, layout: presetLayout, ftpSheetName: "sensor_raw",
+        substrateTypes: { [defaultSource.sourceId]: "rockwool", other: "cocopeat" },
+        dateRange: { type: "all" }, panelSettings: {}, deviceColors: {},
+      }],
+    });
+    await expectUsableDashboard(view);
+    fireEvent.click(view.getByRole("button", { name: "レイアウト" }));
+    fireEvent.click(view.getByRole("button", { name: "読み込み" }));
+    const saved = JSON.parse(localStorage.getItem("soil-sensor-settings-viewer@example.test")!);
+    expect(saved.layoutsBySource[defaultSource.sourceId]).toEqual(presetLayout);
+    expect(saved.layoutsBySubstrate[defaultSource.sourceId].soil).toEqual(soil);
+    expect(saved.layoutsBySubstrate.other.soil).toEqual(other);
+    fireEvent.change(view.getByRole("combobox", { name: "培地：" }), { target: { value: "soil" } });
+    expect(JSON.parse(localStorage.getItem("soil-sensor-settings-viewer@example.test")!).layoutsBySource[defaultSource.sourceId]).toEqual(soil);
+  });
 });

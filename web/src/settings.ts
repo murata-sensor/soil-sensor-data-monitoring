@@ -53,6 +53,8 @@ export interface UserSettings {
   panelSettings: Record<string, PanelSettings>; // keyed by panel id
   /** Grid layout per source id. A missing entry means "use the schema default". */
   layoutsBySource: Record<string, LayoutItem[]>;
+  /** Inactive layouts for each source and substrate. */
+  layoutsBySubstrate: Record<string, Partial<Record<SubstrateType, LayoutItem[]>>>;
   deviceColors: DeviceColorMap;
   ftpSheetName: FtpSheetName;
   showAirTemperature: boolean;
@@ -97,6 +99,7 @@ function createDefaultSettings(): UserSettings {
     dateRange: { type: "last7d" },
     panelSettings: {},
     layoutsBySource: {},
+    layoutsBySubstrate: {},
     deviceColors: {},
     ftpSheetName: "sensor_raw",
     showAirTemperature: false,
@@ -145,6 +148,16 @@ function readLayout(value: unknown): LayoutItem[] | undefined {
     isRecord(entry) && isNonEmptyString(entry.i) && isPosition(entry)
       ? { i: entry.i, x: entry.x, y: entry.y, w: entry.w, h: entry.h } : undefined);
   return items.length ? items : undefined;
+}
+
+function readSubstrateLayouts(value: unknown): Partial<Record<SubstrateType, LayoutItem[]>> | undefined {
+  if (!isRecord(value)) return undefined;
+  const layouts: Partial<Record<SubstrateType, LayoutItem[]>> = {};
+  for (const substrate of ["soil", "rockwool", "cocopeat", "all"] as const) {
+    const layout = readLayout(value[substrate]);
+    if (layout) layouts[substrate] = layout;
+  }
+  return Object.keys(layouts).length ? layouts : undefined;
 }
 
 function readPanelSettings(value: unknown): PanelSettings | undefined {
@@ -244,6 +257,26 @@ export function withSourceLayout(
   return next;
 }
 
+/** Save the active layout before restoring the destination substrate's layout. */
+export function switchSubstrateLayout(
+  settings: Pick<UserSettings, "layoutsBySource" | "layoutsBySubstrate">,
+  sourceId: string,
+  previous: SubstrateType,
+  next: SubstrateType,
+): Pick<UserSettings, "layoutsBySource" | "layoutsBySubstrate"> {
+  if (previous === next) {
+    return { layoutsBySource: settings.layoutsBySource, layoutsBySubstrate: settings.layoutsBySubstrate };
+  }
+  const saved = { ...getOwnValue(settings.layoutsBySubstrate, sourceId) };
+  const active = getOwnValue(settings.layoutsBySource, sourceId);
+  if (active?.length) saved[previous] = active;
+  else delete saved[previous];
+  return {
+    layoutsBySource: withSourceLayout(settings.layoutsBySource, sourceId, saved[next] ?? null),
+    layoutsBySubstrate: { ...settings.layoutsBySubstrate, [sourceId]: saved },
+  };
+}
+
 export function loadSettings(email: string): UserSettings {
   const defaults = createDefaultSettings();
   try {
@@ -254,6 +287,7 @@ export function loadSettings(email: string): UserSettings {
     const settings: UserSettings = {
       ...defaults, ...readDisplaySettings(stored),
       layoutsBySource: readMap(stored.layoutsBySource, readLayout),
+      layoutsBySubstrate: readMap(stored.layoutsBySubstrate, readSubstrateLayouts),
       selectedSourceId: isNonEmptyString(stored.selectedSourceId) ? stored.selectedSourceId : null,
       showAirTemperature: typeof stored.showAirTemperature === "boolean" ? stored.showAirTemperature : defaults.showAirTemperature,
       showPrecipitation: typeof stored.showPrecipitation === "boolean" ? stored.showPrecipitation : defaults.showPrecipitation,
