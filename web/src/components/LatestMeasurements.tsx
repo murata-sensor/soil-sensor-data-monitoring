@@ -15,6 +15,8 @@ const MEASUREMENT_FIELDS: { field: NumericField; label: string }[] = [
   { field: "battery_v", label: "電池電圧" },
 ];
 
+const LONGEST_EXPECTED_GAP_MS = 7 * 86_400_000;
+
 interface DeviceMeasurements {
   latest: number | null;
   metrics: Partial<Record<NumericField, number | null>>;
@@ -59,6 +61,11 @@ function DeviceMeasurementList({
               <span className="text-sm">
                 <MeasurementTime timestamp={device.latest} now={now} />
               </span>
+              {device.latest !== null && now - device.latest >= LONGEST_EXPECTED_GAP_MS && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+                  7日以上記録なし
+                </span>
+              )}
               <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180">
                 <path d="m5 7.5 5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
@@ -118,11 +125,18 @@ export function LatestMeasurements({
   const latestTimestamp = devices.reduce<number | null>((latest, [, device]) => (
     device.latest !== null && (latest === null || device.latest > latest) ? device.latest : latest
   ), null);
-  const description = "取得済みデータ全体から表示します。経過時間は目安で、更新遅延の判定ではありません。日時はこの端末のタイムゾーンです。";
+  const longGapDeviceCount = devices.filter(([, device]) =>
+    device.latest !== null && now - device.latest >= LONGEST_EXPECTED_GAP_MS).length;
+  const description = "取得済みデータ全体から表示します。経過時間は目安で、更新遅延の判定ではありません。7日以上新しい測定記録がない場合に注意を表示しますが、通信状態を判定するものではありません。日時はこの端末のタイムゾーンです。";
 
   return (
     <section aria-labelledby="latest-measurements-title" className="mb-3 rounded-xl border border-slate-200 bg-white px-3 py-1 text-slate-800 shadow-sm md:mb-4 md:px-4 md:py-3">
       <h2 id="latest-measurements-title" className="sr-only md:not-sr-only md:text-sm md:font-semibold">データの更新状況</h2>
+      {longGapDeviceCount > 0 && (
+        <p role="status" className="my-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          {longGapDeviceCount}台の最終測定から7日以上経過しています。測定間隔はデータソースによって異なります。
+        </p>
+      )}
       <div className="hidden md:block">
         <p className="mt-1 text-xs text-slate-600">{description}</p>
         <DeviceMeasurementList devices={devices} availableMetrics={availableMetrics} deviceNames={deviceNames} now={now} />

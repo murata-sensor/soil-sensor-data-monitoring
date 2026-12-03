@@ -55,8 +55,45 @@ it("keeps the mobile status compact and expandable", () => {
   expect(disclosure).toHaveAttribute("open");
 });
 
-it("formats age without applying a stale-data threshold", () => {
+it("formats elapsed time for past and future timestamps", () => {
   const now = Date.parse("2026-12-02T12:00:00Z");
   expect(formatElapsed(now - 210 * 86400000, now)).toBe("210日前");
   expect(formatElapsed(now + 1000, now)).toBe("未来日時");
+});
+
+it("calls out records older than seven days without claiming a connection failure", () => {
+  const now = Date.now();
+  const view = render(<LatestMeasurements rows={[
+    { deviceId: "old-device", ts: new Date(now - 8 * 86400000).toISOString(), vwc_pct: 12 },
+  ]} />);
+
+  expect(view.getByRole("status")).toHaveTextContent("1台の最終測定から7日以上経過しています");
+  expect(view.getByRole("status")).toHaveTextContent("測定間隔はデータソースによって異なります");
+  const notices = view.getAllByText("7日以上記録なし");
+  expect(notices).toHaveLength(2);
+  expect(notices.every((notice) => notice.closest("li")?.textContent?.includes("old-device"))).toBe(true);
+});
+
+it("marks only the devices whose latest record is older than seven days", () => {
+  const now = Date.now();
+  const view = render(<LatestMeasurements rows={[
+    { deviceId: "old-device", ts: new Date(now - 8 * 86400000).toISOString(), vwc_pct: 12 },
+    { deviceId: "recent-device", ts: new Date(now - 86400000).toISOString(), vwc_pct: 20 },
+  ]} />);
+
+  expect(view.getByRole("status")).toHaveTextContent("1台の最終測定から7日以上経過しています");
+  const notices = view.getAllByText("7日以上記録なし");
+  expect(notices).toHaveLength(2);
+  expect(notices.every((notice) => notice.closest("li")?.textContent?.includes("old-device"))).toBe(true);
+  expect(view.getAllByText("recent-device").every((name) =>
+    !name.closest("li")?.textContent?.includes("7日以上記録なし"))).toBe(true);
+});
+
+it("does not show a stale notice when the newest record is within seven days", () => {
+  const view = render(<LatestMeasurements rows={[
+    { deviceId: "recent-device", ts: new Date(Date.now() - 6 * 86400000).toISOString(), vwc_pct: 20 },
+  ]} />);
+
+  expect(view.queryByRole("status")).not.toBeInTheDocument();
+  expect(view.queryByText("7日以上記録なし")).not.toBeInTheDocument();
 });
