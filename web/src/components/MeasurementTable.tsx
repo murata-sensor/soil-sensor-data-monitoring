@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
 import type { NormalizedRow, NumericField } from "../adapters/normalized";
 import { deviceDisplayName, parseTs } from "../settings";
@@ -28,22 +28,50 @@ function elapsed(ms: number): string {
   ].filter(Boolean).join(" ");
 }
 
-export function MeasurementTable({ rows, deviceNames }: { rows: NormalizedRow[]; deviceNames?: Record<string, string> }) {
+export function MeasurementTable({
+  rows, deviceNames, deviceFilter = "all", availableDeviceIds, onDeviceFilterChange,
+}: {
+  rows: NormalizedRow[];
+  deviceNames?: Record<string, string>;
+  deviceFilter?: string;
+  availableDeviceIds?: string[];
+  onDeviceFilterChange?: (deviceFilter: string) => void;
+}) {
   const [open, setOpen] = useState(false);
+  const [localDeviceFilter, setLocalDeviceFilter] = useState(deviceFilter);
+  const selectedDeviceFilter = onDeviceFilterChange ? deviceFilter : localDeviceFilter;
+  const setSelectedDeviceFilter = onDeviceFilterChange ?? setLocalDeviceFilter;
   return (
     <details className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-sm"
       onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer font-semibold">測定値を表で確認</summary>
-      {open && <MeasurementTableContent rows={rows} deviceNames={deviceNames} />}
+      {open && (
+        <MeasurementTableContent
+          rows={rows}
+          deviceNames={deviceNames}
+          deviceFilter={selectedDeviceFilter}
+          deviceIds={availableDeviceIds}
+          onDeviceFilterChange={setSelectedDeviceFilter}
+        />
+      )}
     </details>
   );
 }
 
-function MeasurementTableContent({ rows, deviceNames }: { rows: NormalizedRow[]; deviceNames?: Record<string, string> }) {
-  const [device, setDevice] = useState("all");
+function MeasurementTableContent({
+  rows, deviceNames, deviceFilter, deviceIds: availableDeviceIds, onDeviceFilterChange,
+}: {
+  rows: NormalizedRow[];
+  deviceNames?: Record<string, string>;
+  deviceFilter: string;
+  deviceIds?: string[];
+  onDeviceFilterChange: (deviceFilter: string) => void;
+}) {
   const [page, setPage] = useState(0);
-  const deviceIds = useMemo(() => [...new Set(rows.map((row) => row.deviceId ?? ""))].sort(), [rows]);
-  const selected = device !== "all" && !deviceIds.includes(device.slice(3)) ? "all" : device;
+  const rowDeviceIds = useMemo(() => [...new Set(rows.map((row) => row.deviceId ?? ""))].sort(), [rows]);
+  const deviceIds = availableDeviceIds ?? rowDeviceIds;
+  const selected = deviceFilter !== "all" && !deviceIds.includes(deviceFilter.slice(3)) ? "all" : deviceFilter;
+  useEffect(() => setPage(0), [selected]);
   const entries = useMemo(() => {
     const sorted = rows
       .filter((row) => selected === "all" || (row.deviceId ?? "") === selected.slice(3))
@@ -77,7 +105,7 @@ function MeasurementTableContent({ rows, deviceNames }: { rows: NormalizedRow[];
       <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
         装置：
         <select className="rounded border bg-white px-2 py-1" value={selected}
-          onChange={(event) => { setDevice(event.target.value); setPage(0); }}>
+          onChange={(event) => { onDeviceFilterChange(event.target.value); setPage(0); }}>
           <option value="all">すべて</option>
           {deviceIds.map((id) => (
             <option key={id} value={`id:${id}`}>{id ? deviceDisplayName(id, deviceNames) : "装置番号なし"}</option>
@@ -88,7 +116,32 @@ function MeasurementTableContent({ rows, deviceNames }: { rows: NormalizedRow[];
         <p className="mt-3">表示期間に記録がありません</p>
       ) : (
         <>
-          <div className="mt-3 max-h-96 overflow-auto" role="region" aria-label="測定値の表" tabIndex={0}>
+          <div className="mt-3 space-y-2 md:hidden" data-testid="measurement-cards">
+            {visible.map(({ row, index, ts, interval }) => (
+              <article key={index} aria-label={`測定記録 ${index + 1}`} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <strong className="text-sm">{row.deviceId ? deviceDisplayName(row.deviceId, deviceNames) : "装置番号なし"}</strong>
+                  {row.ts && Number.isFinite(ts) ? (
+                    <time className="text-xs font-medium" dateTime={new Date(ts).toISOString()}>
+                      {format(ts, ts % 1000 ? "yyyy/MM/dd HH:mm:ss.SSS" : "yyyy/MM/dd HH:mm:ss")}
+                    </time>
+                  ) : <span className="text-xs">{row.ts ? "日時を解釈できません" : "日時なし"}</span>}
+                </div>
+                <p className="mt-1 text-xs text-slate-600">
+                  前の記録から：{interval === null ? "—" : elapsed(interval)}
+                </p>
+                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+                  {COLUMNS.filter(({ field }) => Number.isFinite(row[field])).map(({ field, label }) => (
+                    <div key={field} className="min-w-0">
+                      <dt className="text-xs text-slate-600">{label}</dt>
+                      <dd className="truncate text-base font-semibold">{row[field]}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </article>
+            ))}
+          </div>
+          <div className="mt-3 hidden max-h-96 overflow-auto md:block" role="region" aria-label="測定値の表" tabIndex={0}>
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr>
@@ -130,6 +183,9 @@ function MeasurementTableContent({ rows, deviceNames }: { rows: NormalizedRow[];
             <span>{currentPage + 1} / {lastPage + 1}ページ（{entries.length}件）</span>
             <button type="button" className="rounded border px-2 py-1 disabled:opacity-50"
               disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>次へ</button>
+          </div>
+          <div className="mt-3 text-right text-xs">
+            <a className="text-sky-800 underline" href="#dashboard-top">ページ上部へ戻る</a>
           </div>
         </>
       )}

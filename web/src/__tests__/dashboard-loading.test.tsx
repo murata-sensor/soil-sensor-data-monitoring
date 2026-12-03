@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import Dashboard from "../components/Dashboard";
 import * as api from "../api/sheets";
 import { useApp } from "../store";
 import { DEFAULT_THEME, type SourceRow } from "../types";
+import { format } from "date-fns";
 
 vi.mock("react-chartjs-2", () => ({ Line: () => null }));
 vi.mock("react-grid-layout", () => ({
@@ -132,6 +133,72 @@ describe("dashboard loading without redundant source reads", () => {
     fireEvent.click(screen.getByRole("button", { name: "全期間を表示" }));
     await waitFor(() => expect(range).toHaveValue("all"));
     expect(screen.queryByRole("heading", { name: "表示期間に測定データがありません" })).not.toBeInTheDocument();
+  });
+
+  it("jumps directly to the latest recorded day", async () => {
+    const { view, registry, data } = fixture();
+    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify({ dateRange: { type: "last7d" } }));
+    const timestamp = Date.parse("2020-01-02T03:04:05Z");
+    data.mockImplementation(async (source) => ({
+      source, rows: [{ deviceId: "device-a", ts: new Date(timestamp).toISOString(), vwc_pct: 12 }],
+    }));
+    const screen = view();
+    await settled();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "表示期間：" }), { target: { value: "latestRecord" } });
+    expect(screen.getByRole("combobox", { name: "表示期間：" })).toHaveValue("custom");
+    const localDay = format(new Date(timestamp), "yyyy-MM-dd");
+    expect(screen.getByLabelText("期間開始日")).toHaveValue(localDay);
+    expect(screen.getByLabelText("期間終了日")).toHaveValue(localDay);
+    expect(screen.queryByRole("heading", { name: "表示期間に測定データがありません" })).not.toBeInTheDocument();
+  });
+
+  it("offers direct year shortcuts for years with loaded data", async () => {
+    const { view, registry, data } = fixture();
+    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    data.mockImplementation(async (source) => ({
+      source,
+      rows: [
+        { deviceId: "device-a", ts: "2020-01-02T03:04:05Z", vwc_pct: 12 },
+        { deviceId: "device-a", ts: "2021-01-02T03:04:05Z", vwc_pct: 14 },
+      ],
+    }));
+    const screen = view();
+    await settled();
+
+    const range = screen.getByRole("combobox", { name: "表示期間：" });
+    expect(screen.getByRole("option", { name: "2020年" })).toBeInTheDocument();
+    fireEvent.change(range, { target: { value: "year:2020" } });
+    expect(screen.getByLabelText("期間開始日")).toHaveValue("2020-01-01");
+    expect(screen.getByLabelText("期間終了日")).toHaveValue("2020-12-31");
+  });
+
+  it("shares the selected sensor between the dashboard and measurement table", async () => {
+    const { view, registry, data } = fixture();
+    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    data.mockImplementation(async (source) => ({
+      source,
+      rows: [
+        { deviceId: "device-a", ts: "2020-01-02T03:04:05Z", vwc_pct: 12 },
+        { deviceId: "device-b", ts: "2020-01-02T03:04:05Z", vwc_pct: 42 },
+      ],
+    }));
+    const screen = view();
+    await settled();
+
+    const dashboardFilter = screen.getByRole("combobox", { name: "センサー：" });
+    fireEvent.change(dashboardFilter, { target: { value: "id:device-b" } });
+    fireEvent.click(screen.getByText("測定項目・記録表"));
+    fireEvent.click(screen.getByText("測定値を表で確認"));
+    expect(await screen.findByRole("combobox", { name: "装置：" })).toHaveValue("id:device-b");
+    const cards = screen.getByTestId("measurement-cards");
+    expect(cards).toHaveTextContent("42");
+    expect(within(cards).queryByText("12", { exact: true })).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "画面内リンク" })
+      .querySelector('a[href="#dashboard-charts"]')).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "画面内リンク" })
+      .querySelector('a[href="#measurement-info-section"]')).toBeInTheDocument();
   });
 
   it("finishes loading and explains when no data sources are available", async () => {

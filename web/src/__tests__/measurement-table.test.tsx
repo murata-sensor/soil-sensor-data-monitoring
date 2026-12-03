@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { MeasurementTable } from "../components/MeasurementTable";
 
@@ -52,4 +52,52 @@ it("explains an empty selected period", async () => {
   const view = render(<MeasurementTable rows={[]} />);
   fireEvent.click(view.getByText("測定値を表で確認"));
   expect(await view.findByText("表示期間に記録がありません")).toBeInTheDocument();
+});
+
+it("renders compact record cards and reports shared sensor filter changes", async () => {
+  const onDeviceFilterChange = vi.fn();
+  const rows = [
+    { deviceId: "a", ts: "2026-01-01T04:30:00Z", vwc_pct: 12 },
+    { deviceId: "b", ts: "2026-01-01T03:00:00Z", vwc_pct: 42, temperature_c: 20 },
+  ];
+  const view = render(
+    <MeasurementTable
+      rows={rows}
+      deviceNames={{ a: "Greenhouse" }}
+      deviceFilter="all"
+      availableDeviceIds={["a", "b"]}
+      onDeviceFilterChange={onDeviceFilterChange}
+    />,
+  );
+  fireEvent.click(view.getByText("測定値を表で確認"));
+  const cards = await view.findByTestId("measurement-cards");
+  expect(cards).toHaveTextContent("Greenhouse");
+  expect(cards).toHaveTextContent("42");
+  fireEvent.change(view.getByRole("combobox", { name: "装置：" }), { target: { value: "id:b" } });
+  expect(onDeviceFilterChange).toHaveBeenCalledWith("id:b");
+
+  view.rerender(
+    <MeasurementTable
+      rows={rows}
+      deviceNames={{ a: "Greenhouse" }}
+      deviceFilter="id:b"
+      availableDeviceIds={["a", "b"]}
+      onDeviceFilterChange={onDeviceFilterChange}
+    />,
+  );
+  const filteredCards = await view.findByTestId("measurement-cards");
+  expect(filteredCards).toHaveTextContent("42");
+  expect(within(filteredCards).queryByText("12", { exact: true })).not.toBeInTheDocument();
+});
+
+it("keeps a globally selected device available when it has no rows in the selected range", async () => {
+  const view = render(<MeasurementTable
+    rows={[{ deviceId: "a", ts: "2026-01-01T04:30:00Z", vwc_pct: 12 }]}
+    deviceFilter="id:b"
+    availableDeviceIds={["a", "b"]}
+    onDeviceFilterChange={vi.fn()}
+  />);
+  fireEvent.click(view.getByText("測定値を表で確認"));
+  expect(await view.findByRole("combobox", { name: "装置：" })).toHaveValue("id:b");
+  expect(view.getByText("表示期間に記録がありません")).toBeInTheDocument();
 });

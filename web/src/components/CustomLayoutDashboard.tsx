@@ -22,6 +22,8 @@ import type {
 } from "../layoutConfig";
 import { resolveDeviceFilter, resolveGaugeRanges } from "../layoutConfig";
 import { BatteryGauge } from "./BatteryGauge";
+import { ChartValueReadout } from "./ChartValueReadout";
+import { findClosestChartTimestamp } from "../chartReadout";
 import { deviceDisplayName, getOwnValue, parseTs, type PanelSettings, type DeviceColorMap } from "../settings";
 
 const SINGLE_SERIES_METRICS = new Set(["battery_v", "air_temp_c", "precip_1h_mm", "sunshine_1h_h"]);
@@ -522,6 +524,8 @@ function ChartPanel({
     () => buildChartDatasets(resolved, rows, deviceColors, deviceNames),
     [resolved, rows, deviceColors, deviceNames],
   );
+  const [selectedTimestamp, setSelectedTimestamp] = useState<number | null>(null);
+  useEffect(() => setSelectedTimestamp(null), [datasets]);
 
   const annotations = useMemo(() => {
     if (panel.showEvents === false || panel.metric === "air_temp_c" || panel.metric === "precip_1h_mm" || panel.metric === "sunshine_1h_h") return {};
@@ -605,6 +609,12 @@ function ChartPanel({
             maintainAspectRatio: false,
             parsing: false,
             animation: false,
+            onClick: (event, _activeElements, chart) => {
+              if (typeof event.x !== "number") return;
+              const timestamp = chart.scales.x.getValueForPixel(event.x);
+              if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
+              setSelectedTimestamp(findClosestChartTimestamp(datasets, timestamp));
+            },
             scales: {
               x: {
                 type: "time",
@@ -648,6 +658,13 @@ function ChartPanel({
             },
           }}
         />}
+        {selectedTimestamp !== null && (
+          <ChartValueReadout
+            datasets={datasets}
+            timestamp={selectedTimestamp}
+            onClose={() => setSelectedTimestamp(null)}
+          />
+        )}
       </div>
     </div>
   );

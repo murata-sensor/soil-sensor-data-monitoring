@@ -330,12 +330,34 @@ function isDateRange(value: unknown, now = Date.now()): value is DateRange {
   const { start, end } = range;
   if ((start !== undefined && typeof start !== "string")
       || (end !== undefined && typeof end !== "string")) return false;
-  const startMs = start ? new Date(start).getTime() : now - 7 * 24 * 60 * 60 * 1000;
-  const endMs = end ? new Date(end).getTime() : now;
+  const startMs = start ? dateOnlyStartMs(start) : now - 7 * 24 * 60 * 60 * 1000;
+  const endMs = end ? dateOnlyStartMs(end) : now;
   return Number.isFinite(startMs) && Number.isFinite(endMs) && startMs <= endMs;
 }
 
-/** Compute the start timestamp (ms) for a given DateRange relative to now. */
+function dateOnlyStartMs(value: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return new Date(value).getTime();
+  const [, yearText, monthText, dayText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const date = new Date(0);
+  date.setFullYear(year, month - 1, day);
+  date.setHours(0, 0, 0, 0);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+    ? date.getTime() : NaN;
+}
+
+function dateOnlyEndMs(value: string): number {
+  const start = dateOnlyStartMs(value);
+  if (!Number.isFinite(start) || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return start;
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  return end.getTime() - 1;
+}
+
+/** Convert custom calendar dates to inclusive local-day boundaries. */
 export function dateRangeToMs(range: DateRange): { start: number; end: number } | null {
   const now = Date.now();
   const safeRange: DateRange = isDateRange(range, now) ? range : { type: "last7d" };
@@ -346,8 +368,8 @@ export function dateRangeToMs(range: DateRange): { start: number; end: number } 
     case "last30d": return { start: now - 30 * 24 * 60 * 60 * 1000, end: now };
     case "all": return null;
     case "custom": {
-      const s = safeRange.start ? new Date(safeRange.start).getTime() : now - 7 * 24 * 60 * 60 * 1000;
-      const e = safeRange.end ? new Date(safeRange.end).getTime() : now;
+      const s = safeRange.start ? dateOnlyStartMs(safeRange.start) : now - 7 * 24 * 60 * 60 * 1000;
+      const e = safeRange.end ? dateOnlyEndMs(safeRange.end) : now;
       return { start: s, end: e };
     }
     default: return null;

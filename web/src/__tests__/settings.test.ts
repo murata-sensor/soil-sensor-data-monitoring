@@ -35,14 +35,17 @@ describe("stored dashboard date ranges", () => {
     expect(dateRangeToMs(dateRange as DateRange)).toEqual({ start: now - 7 * 86400000, end: now });
   });
 
-  it("preserves valid custom ranges, empty boundaries and the all-data option", () => {
+  it("preserves custom ranges and includes both local calendar dates", () => {
     const now = Date.parse("2026-10-23T12:00:00Z");
     vi.spyOn(Date, "now").mockReturnValue(now);
     const custom = { type: "custom", start: "2026-10-01", end: "2026-10-20" } as const;
     const settings = { ...loadSettings("viewer@example.test"), dateRange: custom };
     saveSettings("viewer@example.test", settings);
     expect(loadSettings("viewer@example.test").dateRange).toEqual(custom);
-    expect(dateRangeToMs(custom)).toEqual({ start: Date.parse(custom.start), end: Date.parse(custom.end) });
+    expect(dateRangeToMs(custom)).toEqual({
+      start: new Date(2026, 9, 1).getTime(),
+      end: new Date(2026, 9, 21).getTime() - 1,
+    });
     expect(dateRangeToMs({ type: "custom", start: "", end: "" }))
       .toEqual({ start: now - 7 * 86400000, end: now });
     expect(dateRangeToMs({ type: "all" })).toBeNull();

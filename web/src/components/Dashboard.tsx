@@ -34,6 +34,8 @@ import { CustomLayoutDashboard } from "./CustomLayoutDashboard";
 import { LatestMeasurements } from "./LatestMeasurements";
 import { MeasurementHelp } from "./MeasurementHelp";
 import { MeasurementTable } from "./MeasurementTable";
+import { ChartValueReadout } from "./ChartValueReadout";
+import { findClosestChartTimestamp } from "../chartReadout";
 import type { Metric } from "../types";
 import { toCsv } from "../csv";
 
@@ -109,6 +111,7 @@ export default function Dashboard() {
   const [sheetNames, setSheetNames] = useState<string[]>([]);
   const [customLayoutResetKey, setCustomLayoutResetKey] = useState(0);
   const [viewMode, setViewMode] = useState<"edit" | "view">("edit");
+  const [selectedDeviceFilter, setSelectedDeviceFilter] = useState("all");
   const registryRequest = useRef(0);
   const registryRetry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isViewMode = viewMode === "view";
@@ -119,6 +122,8 @@ export default function Dashboard() {
     setSettingsState(next);
     saveSettings(user.email, next);
   }, [user, settings]);
+
+  useEffect(() => setSelectedDeviceFilter("all"), [selectedSourceId]);
 
   // Load settings when user logs in
   useEffect(() => {
@@ -369,6 +374,35 @@ export default function Dashboard() {
     () => (rows ?? []).filter((row) => !row.deviceId || !hiddenDeviceIds.has(row.deviceId)),
     [rows, hiddenDeviceIds],
   );
+  const deviceFilterOptions = useMemo(
+    () => [...new Set(visibleMeasurementRows.map((row) => row.deviceId ?? ""))].sort(),
+    [visibleMeasurementRows],
+  );
+  const effectiveDeviceFilter = selectedDeviceFilter === "all"
+    || deviceFilterOptions.some((deviceId) => `id:${deviceId}` === selectedDeviceFilter)
+    ? selectedDeviceFilter : "all";
+  const deviceFilteredRows = useMemo(
+    () => effectiveDeviceFilter === "all"
+      ? visibleRows
+      : visibleRows.filter((row) => (row.deviceId ?? "") === effectiveDeviceFilter.slice(3)),
+    [visibleRows, effectiveDeviceFilter],
+  );
+  const deviceFilteredEvents = useMemo(
+    () => effectiveDeviceFilter === "all"
+      ? displayEvents
+      : displayEvents.filter((event) => !event.deviceId || event.deviceId === "*"
+        || event.deviceId === effectiveDeviceFilter.slice(3)),
+    [displayEvents, effectiveDeviceFilter],
+  );
+  const latestDataTimestamp = useMemo(() => visibleMeasurementRows.reduce<number | null>((latest, row) => {
+    if (!row.ts) return latest;
+    const timestamp = parseTs(row.ts);
+    return Number.isFinite(timestamp) && (latest === null || timestamp > latest) ? timestamp : latest;
+  }, null), [visibleMeasurementRows]);
+  const recordYears = useMemo(() => Array.from(new Set(
+    visibleMeasurementRows.map((row) => Number(row.ts?.slice(0, 4)))
+      .filter((year) => Number.isInteger(year) && year >= 1000 && year <= 9999),
+  )).sort((a, b) => b - a), [visibleMeasurementRows]);
   const hasVisibleSourceRows = rows?.some((row) => !row.deviceId || !hiddenDeviceIds.has(row.deviceId)) ?? false;
 
   // Check if there's a custom layout for this source
@@ -462,6 +496,8 @@ export default function Dashboard() {
   );
   const isResolvingSource = Boolean(user && !registryLoading && allowed.length > 0 && !selectedSourceId);
   const isSourceSelectedButUnresolved = Boolean(user && selectedSourceId && !selected);
+  const latestRecordDay = latestDataTimestamp === null
+    ? null : format(new Date(latestDataTimestamp), "yyyy-MM-dd");
   const isDataLoading = Boolean(
     user
     && (
@@ -704,7 +740,7 @@ export default function Dashboard() {
 
   return (
     <div className={`min-h-screen ${isViewMode ? "view-mode" : ""}`} style={{ background: settings?.bgColor || theme.bg, color: theme.text }}>
-      <header className={`px-4 sm:px-6 py-3 sm:py-4 border-b ${isViewMode ? "print:hidden" : ""}`}
+      <header id="dashboard-top" className={`px-4 sm:px-6 py-3 sm:py-4 border-b ${isViewMode ? "print:hidden" : ""}`}
         style={{ background: theme.surface }}>
         <div className="grid grid-cols-1 items-center gap-3 xl:grid-cols-[1fr_auto_1fr] xl:gap-2">
           {/* 左: タイトル */}
@@ -718,6 +754,7 @@ export default function Dashboard() {
                 value={selectedSourceId || ""}
                 onChange={(e) => {
                   setRows(null);
+                  setSelectedDeviceFilter("all");
                   const newId = e.target.value || null;
                   setSelectedSource(newId);
                   updateSettings({ selectedSourceId: newId });
@@ -775,21 +812,70 @@ export default function Dashboard() {
               </div>
             )}
             <div className="flex items-center gap-2 flex-wrap">
-              <label htmlFor="dashboard-date-range" className="text-slate-600 shrink-0 text-xs sm:text-sm">表示期間：</label>
+              <label htmlFor="dashboard-date-range" className="text-slate-600 shrink-0 text-xs sm:text-sm">
+                <span className="sm:hidden">期間：</span>
+                <span className="hidden sm:inline">表示期間：</span>
+              </label>
               <select
                 id="dashboard-date-range"
+                aria-label="表示期間："
                 value={settings?.dateRange.type || "last7d"}
                 onChange={(e) => {
-                  const type = e.target.value as DateRangeType;
+                  const value = e.target.value;
+                  if (value === "latestRecord" && latestRecordDay) {
+                    setYearOverride(null);
+                    updateSettings({
+                      dateRange: { type: "custom", start: latestRecordDay, end: latestRecordDay },
+                    });
+                    return;
+                  }
+                  if (value.startsWith("year:")) {
+                    const year = Number(value.slice(5));
+                    if (!recordYears.includes(year)) return;
+                    setYearOverride({ sourceId: selectedSourceId!, year });
+                    updateSettings({
+                      dateRange: { type: "custom", start: `${year}-01-01`, end: `${year}-12-31` },
+                    });
+                    return;
+                  }
+                  const type = value as DateRangeType;
                   setYearOverride(null);
                   updateSettings({ dateRange: { ...settings!.dateRange, type } });
                 }}
-                className="border rounded px-2 py-1 bg-white text-xs sm:text-sm"
+                className="w-24 min-w-0 border rounded px-1 py-1 bg-white text-xs sm:w-auto sm:px-2 sm:text-sm"
               >
                 {DATE_RANGE_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
+                {recordYears.length > 1 && (
+                  <optgroup label="記録年">
+                    {recordYears.map((year) => <option key={year} value={`year:${year}`}>{year}年</option>)}
+                  </optgroup>
+                )}
+                {latestRecordDay && <option value="latestRecord">最新記録のある日</option>}
               </select>
+              {deviceFilterOptions.length > 1 && (
+                <div className="flex items-center gap-1">
+                  <label htmlFor="dashboard-device-filter" className="text-slate-600 shrink-0 text-xs sm:text-sm">
+                    <span className="sm:hidden">機器：</span>
+                    <span className="hidden sm:inline">センサー：</span>
+                  </label>
+                  <select
+                    id="dashboard-device-filter"
+                    aria-label="センサー："
+                    value={effectiveDeviceFilter}
+                    onChange={(event) => setSelectedDeviceFilter(event.target.value)}
+                    className="w-20 min-w-0 max-w-40 rounded border bg-white px-1 py-1 text-xs sm:w-auto sm:px-2 sm:text-sm"
+                  >
+                    <option value="all">すべて</option>
+                    {deviceFilterOptions.map((deviceId) => (
+                      <option key={deviceId} value={`id:${deviceId}`}>
+                        {deviceId ? deviceDisplayName(deviceId, deviceNames) : "装置番号なし"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               {settings?.dateRange.type === "custom" && (
                 <>
                   <label htmlFor="dashboard-date-start" className="sr-only">期間開始日</label>
@@ -808,23 +894,6 @@ export default function Dashboard() {
                       updateSettings({ dateRange: { ...settings.dateRange, end: e.target.value } });
                     }} />
                 </>
-              )}
-              {hasAnnualLayouts && yearOptions.length > 0 && (
-                <div className="flex items-center gap-1">
-                  <label htmlFor="layout-year" className="text-slate-600 text-xs sm:text-sm">年：</label>
-                  <select id="layout-year" value={activeYear}
-                    onChange={(e) => {
-                      const year = Number(e.target.value);
-                      setYearOverride({ sourceId: selectedSourceId!, year });
-                      updateSettings({ dateRange: {
-                        type: "custom", start: `${year}-01-01`, end: `${year + 1}-01-01`,
-                      } });
-                    }}
-                    className="border rounded px-2 py-1 bg-white text-xs sm:text-sm"
-                  >
-                    {yearOptions.map((year) => <option key={year} value={year}>{year}</option>)}
-                  </select>
-                </div>
               )}
               <button
                 onClick={() => {
@@ -912,11 +981,18 @@ export default function Dashboard() {
               && (hiddenDeviceIds.size === 0 || hasVisibleSourceRows) && (
               <>
                 <LatestMeasurements rows={visibleMeasurementRows} deviceNames={deviceNames} metrics={measurementMetrics} />
-                <details className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-sm">
+                <details id="measurement-info-section" className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-sm">
                   <summary className="cursor-pointer font-semibold">測定項目・記録表</summary>
                   <div className="mt-3 space-y-3">
                     <MeasurementHelp />
-                    <MeasurementTable key={selectedSourceId} rows={visibleRows} deviceNames={deviceNames} />
+                    <MeasurementTable
+                      key={selectedSourceId}
+                      rows={visibleRows}
+                      deviceNames={deviceNames}
+                      deviceFilter={effectiveDeviceFilter}
+                      availableDeviceIds={deviceFilterOptions}
+                      onDeviceFilterChange={setSelectedDeviceFilter}
+                    />
                   </div>
                 </details>
               </>
@@ -929,13 +1005,17 @@ export default function Dashboard() {
                 </p>
               </section>
             )}
-            {selected && rows !== null && visibleRows.length === 0 && (
+            {selected && rows !== null && deviceFilteredRows.length === 0 && (
               <section role="status" className="mx-auto my-6 max-w-xl rounded-xl border border-slate-200 bg-white p-5 text-center shadow-sm">
                 <h2 className="text-base font-semibold text-slate-800">
-                  {filteredRows.length > 0 ? "表示中のセンサーがありません" : "表示期間に測定データがありません"}
+                  {visibleRows.length > 0 && effectiveDeviceFilter !== "all"
+                    ? "選択したセンサーに表示期間のデータがありません"
+                    : filteredRows.length > 0 ? "表示中のセンサーがありません" : "表示期間に測定データがありません"}
                 </h2>
                 <p className="mt-2 text-sm text-slate-600">
-                  {filteredRows.length > 0
+                  {visibleRows.length > 0 && effectiveDeviceFilter !== "all"
+                    ? "別の表示期間を選ぶか、すべてのセンサーを表示してください。"
+                    : filteredRows.length > 0
                     ? "このデータソースのセンサーをすべて非表示にしています。設定から表示を再開できます。測定データは削除されません。"
                     : rows.length > 0 && settings?.dateRange.type !== "all"
                       ? "選択した期間には記録がありません。取得済みデータ全体を表示して記録のある期間を確認できます。"
@@ -945,6 +1025,12 @@ export default function Dashboard() {
                   <button type="button" className="mt-4 min-h-11 rounded-lg bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800"
                     onClick={() => setShowSettings(true)}>
                     センサーの表示設定
+                  </button>
+                )}
+                {visibleRows.length > 0 && effectiveDeviceFilter !== "all" && (
+                  <button type="button" className="mt-4 min-h-11 rounded-lg bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800"
+                    onClick={() => setSelectedDeviceFilter("all")}>
+                    すべてのセンサーを表示
                   </button>
                 )}
                 {filteredRows.length === 0 && rows.length > 0 && settings?.dateRange.type !== "all" && (
@@ -961,52 +1047,65 @@ export default function Dashboard() {
                 )}
               </section>
             )}
-            {!isViewMode && (
-              <AddPanelToolbar
-                onAddText={handleAddTextPanel}
-                onAddChart={handleAddChartPanel}
-                existingPanels={customLayout
-                  ? (visibleCustomLayout || customLayout).panels.length
-                  : visiblePanels.length + (settings?.userTextPanels ?? []).length}
-                cols={customLayout?.cols ?? 12}
-              />
-            )}
-            {customLayout ? (
-              <CustomLayoutDashboard
-                key={`custom-layout-${selectedSourceId ?? "none"}-${activeYear}-${customLayoutResetKey}`}
-                layout={visibleCustomLayout || customLayout}
-                rows={visibleRows}
-                events={displayEvents}
-                panelSettings={settings?.panelSettings}
-                deviceColors={settings?.deviceColors}
-                deviceNames={deviceNames}
-                showEventLabels={showEventLabels}
-                bgColor={settings?.bgColor}
-                chartBgColor={settings?.chartBgColor}
-                textOverrides={settings?.textOverrides}
-                onTextEdit={isViewMode ? undefined : handleTextEdit}
-                onRemoveTextPanel={isViewMode ? undefined : handleRemoveUserPanel}
-                readOnly={isViewMode}
-              />
-            ) : (
-              <GridContainer
-                layout={currentLayout}
-                panels={visiblePanels}
-                filteredRows={visibleRows}
-                visibleEvents={displayEvents}
-                colors={theme.chartColors}
-                settings={settings}
-                deviceNames={deviceNames}
-                showEventLabels={showEventLabels}
-                chartBgColor={settings?.chartBgColor}
-                onLayoutChange={handleLayoutChange}
-                userTextPanels={settings?.userTextPanels ?? []}
-                textOverrides={settings?.textOverrides ?? {}}
-                onTextEdit={isViewMode ? undefined : handleTextEdit}
-                onRemoveUserPanel={isViewMode ? undefined : handleRemoveUserPanel}
-                readOnly={isViewMode}
-              />
-            )}
+            <div id="dashboard-charts">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                {selected?.schemaType === "m5stack" && (
+                  <nav aria-label="画面内リンク" className="flex flex-wrap gap-1 text-xs">
+                    <a className="rounded border bg-white px-2 py-1 text-sky-800 underline" href="#dashboard-charts">グラフへ</a>
+                    <a className="rounded border bg-white px-2 py-1 text-sky-800 underline" href="#measurement-info-section">測定項目・記録表へ</a>
+                  </nav>
+                )}
+                {!isViewMode && (
+                  <AddPanelToolbar
+                    onAddText={handleAddTextPanel}
+                    onAddChart={handleAddChartPanel}
+                    existingPanels={customLayout
+                      ? (visibleCustomLayout || customLayout).panels.length
+                      : visiblePanels.length + (settings?.userTextPanels ?? []).length}
+                    cols={customLayout?.cols ?? 12}
+                  />
+                )}
+              </div>
+              {customLayout ? (
+                <CustomLayoutDashboard
+                  key={`custom-layout-${selectedSourceId ?? "none"}-${activeYear}-${customLayoutResetKey}`}
+                  layout={visibleCustomLayout || customLayout}
+                  rows={deviceFilteredRows}
+                  events={deviceFilteredEvents}
+                  panelSettings={settings?.panelSettings}
+                  deviceColors={settings?.deviceColors}
+                  deviceNames={deviceNames}
+                  showEventLabels={showEventLabels}
+                  bgColor={settings?.bgColor}
+                  chartBgColor={settings?.chartBgColor}
+                  textOverrides={settings?.textOverrides}
+                  onTextEdit={isViewMode ? undefined : handleTextEdit}
+                  onRemoveTextPanel={isViewMode ? undefined : handleRemoveUserPanel}
+                  readOnly={isViewMode}
+                />
+              ) : (
+                <GridContainer
+                  layout={currentLayout}
+                  panels={visiblePanels}
+                  filteredRows={deviceFilteredRows}
+                  visibleEvents={deviceFilteredEvents}
+                  colors={theme.chartColors}
+                  settings={settings}
+                  deviceNames={deviceNames}
+                  showEventLabels={showEventLabels}
+                  chartBgColor={settings?.chartBgColor}
+                  onLayoutChange={handleLayoutChange}
+                  userTextPanels={settings?.userTextPanels ?? []}
+                  textOverrides={settings?.textOverrides ?? {}}
+                  onTextEdit={isViewMode ? undefined : handleTextEdit}
+                  onRemoveUserPanel={isViewMode ? undefined : handleRemoveUserPanel}
+                  readOnly={isViewMode}
+                />
+              )}
+            </div>
+            <div className="mt-3 text-right text-xs">
+              <a className="text-sky-800 underline" href="#dashboard-top">ページ上部へ戻る</a>
+            </div>
           </>
         )}
       </main>
@@ -1215,6 +1314,8 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, devic
     () => buildDatasets(panel, rows, colors, deviceColors, deviceNames),
     [panel, rows, colors, deviceColors, deviceNames],
   );
+  const [selectedTimestamp, setSelectedTimestamp] = useState<number | null>(null);
+  useEffect(() => setSelectedTimestamp(null), [datasets]);
   const annotations = useMemo(() => {
     // Determine data time range from datasets to exclude out-of-range events
     let dataMin = Infinity;
@@ -1277,6 +1378,12 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, devic
           options={{
             responsive: true, maintainAspectRatio: false,
             parsing: false, animation: false,
+            onClick: (event, _activeElements, chart) => {
+              if (typeof event.x !== "number") return;
+              const timestamp = chart.scales.x.getValueForPixel(event.x);
+              if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
+              setSelectedTimestamp(findClosestChartTimestamp(datasets, timestamp));
+            },
             scales: {
               x: {
                 type: "time",
@@ -1315,6 +1422,13 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, devic
             },
           }}
         />}
+        {selectedTimestamp !== null && (
+          <ChartValueReadout
+            datasets={datasets}
+            timestamp={selectedTimestamp}
+            onClose={() => setSelectedTimestamp(null)}
+          />
+        )}
       </div>
     </section>
   );
@@ -1501,7 +1615,7 @@ function AddPanelToolbar({ onAddText, onAddChart, existingPanels, cols }: {
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2 mb-2">
+    <div className="flex flex-wrap items-center gap-2">
       <button
         onClick={handleAddText}
         className="px-3 py-1 rounded bg-indigo-600 text-white text-xs hover:bg-indigo-700"
