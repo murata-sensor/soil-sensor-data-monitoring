@@ -7,9 +7,16 @@ import * as api from "../api/sheets";
 import { useApp } from "../store";
 import { DEFAULT_THEME, type SourceRow, type ThemePanel } from "../types";
 import type { ChartPanelConfig, LayoutConfig } from "../layoutConfig";
+import type { NormalizedRow } from "../adapters";
 
 interface ChartProps {
   data: { datasets: { label: string; borderColor: string; backgroundColor: string }[] };
+  options?: { plugins?: { legend?: { labels?: {
+    boxWidth?: number;
+    padding?: number;
+    font?: { size?: number };
+    generateLabels?: unknown;
+  } } } };
 }
 const { chart, containerWidth } = vi.hoisted(() => ({
   chart: vi.fn((_props: ChartProps) => null),
@@ -39,7 +46,12 @@ function customChart(panel: Partial<ChartPanelConfig> = {}): LayoutConfig {
   };
 }
 
-async function dashboard(stored: Record<string, unknown> = {}, panels = [basePanel], deviceId = "synthetic-device") {
+async function dashboard(
+  stored: Record<string, unknown> = {},
+  panels = [basePanel],
+  deviceId = "synthetic-device",
+  rows: NormalizedRow[] = [{ ts: "2026-01-01T00:00:00Z", deviceId, vwc_pct: 25, ec_bulk_dsm: 2 }],
+) {
   localStorage.setItem(settingsKey, JSON.stringify({
     ...stored, dateRange: { type: "all" }, selectedSourceId: source.sourceId,
   }));
@@ -49,9 +61,7 @@ async function dashboard(stored: Record<string, unknown> = {}, panels = [basePan
     theme: { ...DEFAULT_THEME, panels }, layouts: [],
   });
   vi.spyOn(api, "canAccessSource").mockResolvedValue(true);
-  vi.spyOn(api, "loadDataSource").mockResolvedValue({
-    source, rows: [{ ts: "2026-01-01T00:00:00Z", deviceId, vwc_pct: 25, ec_bulk_dsm: 2 }],
-  });
+  vi.spyOn(api, "loadDataSource").mockResolvedValue({ source, rows });
   vi.spyOn(api, "loadSourceEvents").mockResolvedValue({ events: [], replacements: [] });
   useApp.getState().setUser({ email, idToken: "synthetic-token" });
   const view = render(<Dashboard />);
@@ -175,6 +185,24 @@ describe("dashboard dictionaries with identifiers matching inherited object keys
     await dashboard({}, [{ ...basePanel, metrics: ["vwc_pct", "ec_bulk_dsm"] }], "constructor");
     expect(chart.mock.calls.at(-1)?.[0].data.datasets.map((dataset) => dataset.borderColor))
       .toEqual(DEFAULT_THEME.chartColors.slice(0, 2));
+  });
+
+  it("compacts large multi-metric legends on mobile", async () => {
+    containerWidth.value = 390;
+    vi.spyOn(window, "innerWidth", "get").mockReturnValue(390);
+    await dashboard({}, [{
+      ...basePanel,
+      metrics: ["vwc_pct", "vwc_rock_pct", "vwc_coco_pct"],
+    }], "device-a", [
+      { ts: "2026-01-01T00:00:00Z", deviceId: "device-a", vwc_pct: 25, vwc_rock_pct: 27, vwc_coco_pct: 30 },
+      { ts: "2026-01-01T00:00:00Z", deviceId: "device-b", vwc_pct: 21, vwc_rock_pct: 22, vwc_coco_pct: 24 },
+    ]);
+    const chartProps = chart.mock.calls.at(-1)?.[0];
+    expect(chartProps?.data.datasets).toHaveLength(6);
+    expect(chartProps?.options?.plugins?.legend?.labels).toMatchObject({
+      boxWidth: 18, padding: 6, font: { size: 10 },
+    });
+    expect(typeof chartProps?.options?.plugins?.legend?.labels?.generateLabels).toBe("function");
   });
 
   it("copies an actually saved axis setting when an earlier panel has an inherited key", async () => {

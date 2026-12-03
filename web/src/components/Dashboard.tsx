@@ -1220,6 +1220,7 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, devic
   const yMax = panelSettings?.yMax ?? panel.yMax;
   const yLabel = panelSettings?.yLabel;
   const showPoints = panelSettings?.showPoints ?? panel.showPoints ?? false;
+  const compactLegend = typeof window !== "undefined" && window.innerWidth < 640 && datasets.length > 4;
 
   return (
     <section
@@ -1258,6 +1259,13 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, devic
               legend: {
                 display: LEGEND_ONLY_IF_MULTIPLE.has(panel.metric) ? datasets.length > 1 : true,
                 position: "bottom" as const,
+                labels: compactLegend ? {
+                  boxWidth: 18,
+                  padding: 6,
+                  font: { size: 10 },
+                  generateLabels: (chart) => ChartJS.defaults.plugins.legend.labels.generateLabels(chart)
+                    .map((item) => ({ ...item, text: compactLegendText(item.text) })),
+                } : undefined,
               },
               tooltip: { mode: "nearest", intersect: false },
               annotation: { annotations: shouldShowEvents ? annotations : {} },
@@ -1283,6 +1291,22 @@ const METRIC_LABELS: Record<string, string> = {
   ec_pore_dsm: "Pore EC",
   ec_pore_coco_dsm: "Pore EC ココピート",
 };
+
+function compactLegendText(label: string) {
+  const separator = label.lastIndexOf(" - ");
+  if (separator < 0) return label;
+
+  const metric = label.slice(separator + 3);
+  const compactMetric = {
+    "VWC 一般土壌": "土壌",
+    "VWC ロックウール": "ロック",
+    "VWC ココピート": "ココ",
+    "Bulk EC": "Bulk",
+    "Pore EC": "Pore",
+    "Pore EC ココピート": "Pore ココ",
+  }[metric] ?? metric;
+  return `${label.slice(0, separator)} - ${compactMetric}`;
+}
 
 function buildDatasets(
   panel: ThemePanel,
