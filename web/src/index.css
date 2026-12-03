@@ -60,3 +60,13 @@ body {
     display: none;
   }
 }
+
+@media (max-width: 640px) {
+  .dashboard-header :is(select, button, input, a) {
+    min-height: 44px;
+  }
+  .dashboard-header a {
+    display: inline-flex;
+    align-items: center;
+  }
+}

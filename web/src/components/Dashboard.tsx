@@ -785,7 +785,7 @@ export default function Dashboard() {
 
   return (
     <div className={`min-h-screen ${isViewMode ? "view-mode" : ""}`} style={{ background: settings?.bgColor || theme.bg, color: theme.text }}>
-      <header id="dashboard-top" className={`px-4 sm:px-6 py-3 sm:py-4 border-b ${isViewMode ? "print:hidden" : ""}`}
+      <header id="dashboard-top" className={`dashboard-header px-4 sm:px-6 py-3 sm:py-4 border-b ${isViewMode ? "print:hidden" : ""}`}
         style={{ background: theme.surface }}>
         <div className="grid grid-cols-1 items-center gap-3 xl:grid-cols-[1fr_auto_1fr] xl:gap-2">
           {/* 左: タイトル */}
@@ -1001,7 +1001,7 @@ export default function Dashboard() {
             </div>
           </div>
           {/* 右: モード切替・設定・管理・ログアウト */}
-          <div className="flex flex-wrap gap-1 sm:gap-2 items-center justify-start xl:justify-end">
+          <div className="flex flex-wrap gap-2 items-center justify-start xl:justify-end">
             <button
               onClick={() => setViewMode(viewMode === "edit" ? "view" : "edit")}
               className={`px-2 sm:px-3 py-1 rounded text-xs sm:text-sm ${
