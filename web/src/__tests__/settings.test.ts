@@ -61,18 +61,20 @@ describe("independent default dashboard settings", () => {
     const first = loadSettings(firstEmail);
     const second = loadSettings(secondEmail);
     for (const field of ["dateRange", "panelSettings", "layoutsBySource", "deviceColors",
-      "substrateTypes", "savedPresets", "localEvents", "textOverrides", "userTextPanels", "userChartPanels"] as const) {
+      "hiddenDevicesBySource", "substrateTypes", "savedPresets", "localEvents", "textOverrides", "userTextPanels", "userChartPanels"] as const) {
       expect(first[field], field).not.toBe(second[field]);
     }
     first.dateRange.type = "all";
     first.panelSettings.vwc = { yMin: 10 };
     first.layoutsBySource["source-a"] = layout;
     first.deviceColors["synthetic-device"] = "#123456";
+    first.hiddenDevicesBySource["source-a"] = { retired: true };
     first.textOverrides!["synthetic-panel"] = "First account";
     expect(second.dateRange.type).toBe("last7d");
     expect(second.panelSettings).toEqual({});
     expect(second.layoutsBySource).toEqual({});
     expect(second.deviceColors).toEqual({});
+    expect(second.hiddenDevicesBySource).toEqual({});
     expect(second.textOverrides).toEqual({});
     expect(second.showAirTemperature).toBe(stored === "partial");
   });
@@ -140,6 +142,19 @@ describe("damaged stored dashboard settings", () => {
     });
     expect(loadSettings(email).bgColor).toBeUndefined();
     expect(loadSettings(email).chartBgColor).toBeUndefined();
+  });
+
+  it("loads hidden devices by source and discards malformed visibility flags", () => {
+    store({
+      hiddenDevicesBySource: {
+        first: { retired: true, active: false, malformed: "true" },
+        second: "broken",
+      },
+    });
+
+    expect(loadSettings(email).hiddenDevicesBySource).toEqual({
+      first: { retired: true, active: false },
+    });
   });
 
   it("preserves valid entries and axis values when other entries in the same maps are damaged", () => {

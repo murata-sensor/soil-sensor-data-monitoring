@@ -350,6 +350,26 @@ export default function Dashboard() {
   const filteredRows = useMemo(() => hasAnnualLayouts
     ? rangeRows.filter((row) => Number(row.ts?.slice(0, 4)) === activeYear)
     : rangeRows, [rangeRows, hasAnnualLayouts, activeYear]);
+  const hiddenDeviceIds = useMemo(() => new Set(
+    selected?.schemaType === "m5stack" && selectedSourceId
+      ? Object.entries(getOwnValue(settings?.hiddenDevicesBySource, selectedSourceId) ?? {})
+        .filter(([, hidden]) => hidden)
+        .map(([deviceId]) => deviceId)
+      : [],
+  ), [selected?.schemaType, selectedSourceId, settings?.hiddenDevicesBySource]);
+  const visibleRows = useMemo(
+    () => filteredRows.filter((row) => !row.deviceId || !hiddenDeviceIds.has(row.deviceId)),
+    [filteredRows, hiddenDeviceIds],
+  );
+  const displayEvents = useMemo(
+    () => mergedEvents.filter((event) => !event.deviceId || !hiddenDeviceIds.has(event.deviceId)),
+    [mergedEvents, hiddenDeviceIds],
+  );
+  const visibleMeasurementRows = useMemo(
+    () => (rows ?? []).filter((row) => !row.deviceId || !hiddenDeviceIds.has(row.deviceId)),
+    [rows, hiddenDeviceIds],
+  );
+  const hasVisibleSourceRows = rows?.some((row) => !row.deviceId || !hiddenDeviceIds.has(row.deviceId)) ?? false;
 
   // Check if there's a custom layout for this source
   const customLayout = useMemo(() => {
@@ -880,14 +900,23 @@ export default function Dashboard() {
           <DashboardSkeleton count={skeletonCount} />
         ) : (
           <>
-            {selected?.schemaType === "m5stack" && rows !== null && !error && (
+            {hiddenDeviceIds.size > 0 && (
+              <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+                <span>{hiddenDeviceIds.size}台のセンサーを表示対象から除外しています。</span>
+                <button type="button" className="font-medium text-sky-800 underline" onClick={() => setShowSettings(true)}>
+                  表示設定を開く
+                </button>
+              </div>
+            )}
+            {selected?.schemaType === "m5stack" && rows !== null && !error
+              && (hiddenDeviceIds.size === 0 || hasVisibleSourceRows) && (
               <>
-                <LatestMeasurements rows={rows} deviceNames={deviceNames} metrics={measurementMetrics} />
+                <LatestMeasurements rows={visibleMeasurementRows} deviceNames={deviceNames} metrics={measurementMetrics} />
                 <details className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-sm">
                   <summary className="cursor-pointer font-semibold">測定項目・記録表</summary>
                   <div className="mt-3 space-y-3">
                     <MeasurementHelp />
-                    <MeasurementTable key={selectedSourceId} rows={filteredRows} deviceNames={deviceNames} />
+                    <MeasurementTable key={selectedSourceId} rows={visibleRows} deviceNames={deviceNames} />
                   </div>
                 </details>
               </>
@@ -900,15 +929,25 @@ export default function Dashboard() {
                 </p>
               </section>
             )}
-            {selected && rows !== null && filteredRows.length === 0 && (
+            {selected && rows !== null && visibleRows.length === 0 && (
               <section role="status" className="mx-auto my-6 max-w-xl rounded-xl border border-slate-200 bg-white p-5 text-center shadow-sm">
-                <h2 className="text-base font-semibold text-slate-800">表示期間に測定データがありません</h2>
+                <h2 className="text-base font-semibold text-slate-800">
+                  {filteredRows.length > 0 ? "表示中のセンサーがありません" : "表示期間に測定データがありません"}
+                </h2>
                 <p className="mt-2 text-sm text-slate-600">
-                  {rows.length > 0 && settings?.dateRange.type !== "all"
-                    ? "選択した期間には記録がありません。取得済みデータ全体を表示して記録のある期間を確認できます。"
-                    : "表示期間を広げるか、別のシートを選択してください。新しい測定データがまだ届いていない場合は、取り込み状況も確認してください。"}
+                  {filteredRows.length > 0
+                    ? "このデータソースのセンサーをすべて非表示にしています。設定から表示を再開できます。測定データは削除されません。"
+                    : rows.length > 0 && settings?.dateRange.type !== "all"
+                      ? "選択した期間には記録がありません。取得済みデータ全体を表示して記録のある期間を確認できます。"
+                      : "表示期間を広げるか、別のシートを選択してください。新しい測定データがまだ届いていない場合は、取り込み状況も確認してください。"}
                 </p>
-                {rows.length > 0 && settings?.dateRange.type !== "all" && (
+                {filteredRows.length > 0 && (
+                  <button type="button" className="mt-4 min-h-11 rounded-lg bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800"
+                    onClick={() => setShowSettings(true)}>
+                    センサーの表示設定
+                  </button>
+                )}
+                {filteredRows.length === 0 && rows.length > 0 && settings?.dateRange.type !== "all" && (
                   <button
                     type="button"
                     className="mt-4 min-h-11 rounded-lg bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700"
@@ -936,8 +975,8 @@ export default function Dashboard() {
               <CustomLayoutDashboard
                 key={`custom-layout-${selectedSourceId ?? "none"}-${activeYear}-${customLayoutResetKey}`}
                 layout={visibleCustomLayout || customLayout}
-                rows={filteredRows}
-                events={mergedEvents}
+                rows={visibleRows}
+                events={displayEvents}
                 panelSettings={settings?.panelSettings}
                 deviceColors={settings?.deviceColors}
                 deviceNames={deviceNames}
@@ -953,8 +992,8 @@ export default function Dashboard() {
               <GridContainer
                 layout={currentLayout}
                 panels={visiblePanels}
-                filteredRows={filteredRows}
-                visibleEvents={mergedEvents}
+                filteredRows={visibleRows}
+                visibleEvents={displayEvents}
                 colors={theme.chartColors}
                 settings={settings}
                 deviceNames={deviceNames}
@@ -1644,6 +1683,9 @@ function SettingsModal({ settings, panels, rows, allRows, sourceId, schemaType, 
   const [deviceNames, setDeviceNames] = useState(
     sourceId ? getOwnValue(settings.deviceNamesBySource, sourceId) ?? {} : {},
   );
+  const [hiddenDevices, setHiddenDevices] = useState(
+    sourceId ? getOwnValue(settings.hiddenDevicesBySource, sourceId) ?? {} : {},
+  );
   const [showAirTemperature, setShowAirTemperature] = useState(settings.showAirTemperature ?? false);
   const [showPrecipitation, setShowPrecipitation] = useState(settings.showPrecipitation ?? false);
   const [showSunshine, setShowSunshine] = useState(settings.showSunshine ?? false);
@@ -1671,10 +1713,10 @@ function SettingsModal({ settings, panels, rows, allRows, sourceId, schemaType, 
     return Array.from(set).sort();
   }, [rows]);
   const nameDeviceIds = useMemo(() => {
-    const ids = new Set(Object.keys(deviceNames));
+    const ids = new Set([...Object.keys(deviceNames), ...Object.keys(hiddenDevices)]);
     for (const row of allRows) if (row.deviceId) ids.add(row.deviceId);
     return [...ids].sort();
-  }, [allRows, deviceNames]);
+  }, [allRows, deviceNames, hiddenDevices]);
 
   // Collect unique metrics for batch Y-axis control
   const uniqueMetrics = useMemo(() => {
@@ -1886,6 +1928,34 @@ function SettingsModal({ settings, panels, rows, allRows, sourceId, schemaType, 
                     placeholder="例：ハウス入口"
                     value={getOwnValue(deviceNames, id) ?? ""}
                     onChange={(e) => setDeviceNames((prev) => ({ ...prev, [id]: e.target.value }))} />
+                </label>
+              ))}
+            </div>
+          )}
+        </section>
+        )}
+
+        {schemaType === "m5stack" && sourceId && (
+        <section className="mb-6" hidden={category !== "display"}>
+          <h3 className="font-semibold text-sm mb-2 text-slate-700">センサーの表示</h3>
+          <p className="mb-2 text-xs text-slate-500">
+            非表示にするとグラフ・記録表・更新状況から除外します。測定データは残り、CSVには含まれます。
+          </p>
+          {nameDeviceIds.length === 0 ? (
+            <p className="text-xs text-slate-500">装置番号のあるデータがありません</p>
+          ) : (
+            <div className="space-y-2">
+              {nameDeviceIds.map((id) => (
+                <label key={id} className="flex min-h-11 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    aria-label={`${id} を表示`}
+                    checked={!getOwnValue(hiddenDevices, id)}
+                    onChange={(e) => setHiddenDevices((previous) => ({
+                      ...previous, [id]: !e.target.checked,
+                    }))}
+                  />
+                  <span>{deviceDisplayName(id, deviceNames)}</span>
                 </label>
               ))}
             </div>
@@ -2125,6 +2195,10 @@ function SettingsModal({ settings, panels, rows, allRows, sourceId, schemaType, 
                     [sourceId]: Object.fromEntries(Object.entries(deviceNames)
                       .map(([id, name]) => [id, name.trim()])
                       .filter(([, name]) => name)),
+                  },
+                  hiddenDevicesBySource: {
+                    ...settings.hiddenDevicesBySource,
+                    [sourceId]: Object.fromEntries(Object.entries(hiddenDevices).filter(([, hidden]) => hidden)),
                   },
                 } : {}),
               })}

@@ -57,6 +57,7 @@ export interface UserSettings {
   layoutsBySubstrate: Record<string, Partial<Record<SubstrateType, LayoutItem[]>>>;
   deviceColors: DeviceColorMap;
   deviceNamesBySource: Record<string, Record<string, string>>;
+  hiddenDevicesBySource: Record<string, Record<string, boolean>>;
   ftpSheetName: FtpSheetName;
   showAirTemperature: boolean;
   showPrecipitation: boolean;
@@ -103,6 +104,7 @@ function createDefaultSettings(): UserSettings {
     layoutsBySubstrate: {},
     deviceColors: {},
     deviceNamesBySource: {},
+    hiddenDevicesBySource: {},
     ftpSheetName: "sensor_raw",
     showAirTemperature: false,
     showPrecipitation: false,
@@ -297,6 +299,8 @@ export function loadSettings(email: string): UserSettings {
       layoutsBySubstrate: readMap(stored.layoutsBySubstrate, readSubstrateLayouts),
       deviceNamesBySource: readMap(stored.deviceNamesBySource, (value) =>
         isRecord(value) ? readMap(value, readString) : undefined),
+      hiddenDevicesBySource: readMap(stored.hiddenDevicesBySource, (value) =>
+        isRecord(value) ? readMap(value, (hidden) => typeof hidden === "boolean" ? hidden : undefined) : undefined),
       selectedSourceId: isNonEmptyString(stored.selectedSourceId) ? stored.selectedSourceId : null,
       showAirTemperature: typeof stored.showAirTemperature === "boolean" ? stored.showAirTemperature : defaults.showAirTemperature,
       showPrecipitation: typeof stored.showPrecipitation === "boolean" ? stored.showPrecipitation : defaults.showPrecipitation,

@@ -74,3 +74,61 @@ it("saves names by source, shows the device number, and discards cancelled edits
   fireEvent.click(view.getByRole("button", { name: "設定" }));
   expect(view.getByRole("textbox", { name: "device の表示名" })).toHaveValue("Second location");
 });
+
+it("persists hidden sensors and removes them from dashboard views without deleting their data", async () => {
+  vi.stubEnv("VITE_GAS_PROXY_URL", "https://example.test/proxy");
+  const email = "hidden-device-test@example.test";
+  const key = `soil-sensor-settings-${email}`;
+  const source: SourceRow = {
+    sourceId: "first", displayName: "First", schemaType: "m5stack",
+    spreadsheetId: "first", sheetName: "measurements", headerRow: 1,
+    siteId: "site", tz: "Asia/Tokyo", accessMode: "proxy", enabled: true,
+  };
+  const rows = [
+    { deviceId: "active", ts: new Date().toISOString(), vwc_pct: 20 },
+    { deviceId: "retired", ts: new Date().toISOString(), vwc_pct: 30 },
+  ];
+  localStorage.setItem(key, JSON.stringify({
+    selectedSourceId: source.sourceId, dateRange: { type: "all" },
+  }));
+  vi.spyOn(api, "loadAllRegistry").mockResolvedValue({
+    sources: [source], users: [{ email, role: "viewer", enabled: true }],
+    acl: [{ email, sourceId: source.sourceId, permission: "read" }],
+    theme: DEFAULT_THEME, layouts: [],
+  });
+  vi.spyOn(api, "loadDataSource").mockResolvedValue({ source, rows });
+  vi.spyOn(api, "loadSourceEvents").mockResolvedValue({ events: [], replacements: [] });
+  useApp.getState().setSelectedSource(null);
+  useApp.getState().setUser({ email, idToken: "synthetic-token" });
+  const view = render(<Dashboard />);
+  await view.findByRole("region", { name: "データの更新状況" });
+  expect(view.getAllByTestId("chart")[0]).toHaveTextContent("active");
+  expect(view.getAllByTestId("chart")[0]).toHaveTextContent("retired");
+
+  fireEvent.click(view.getByRole("button", { name: "設定" }));
+  const retiredVisibility = view.getByRole("checkbox", { name: "retired を表示" });
+  expect(retiredVisibility).toBeChecked();
+  fireEvent.click(retiredVisibility);
+  fireEvent.click(view.getByRole("button", { name: "保存" }));
+
+  await waitFor(() => expect(view.getAllByTestId("chart")[0]).not.toHaveTextContent("retired"));
+  expect(view.getAllByTestId("chart")[0]).toHaveTextContent("active");
+  expect(JSON.parse(localStorage.getItem(key)!).hiddenDevicesBySource).toEqual({ first: { retired: true } });
+  const updates = view.getByRole("region", { name: "データの更新状況" });
+  const deviceList = updates.querySelector<HTMLElement>('[data-testid="latest-device-list"]')!;
+  expect(within(deviceList).getByText("active")).toBeInTheDocument();
+  expect(within(deviceList).queryByText("retired")).not.toBeInTheDocument();
+
+  fireEvent.click(view.getByText("測定項目・記録表"));
+  fireEvent.click(view.getByText("測定値を表で確認"));
+  const table = await view.findByRole("table");
+  expect(table).toHaveTextContent("active");
+  expect(table).not.toHaveTextContent("retired");
+
+  fireEvent.click(view.getByRole("button", { name: "設定" }));
+  fireEvent.click(view.getByRole("checkbox", { name: "active を表示" }));
+  fireEvent.click(view.getByRole("button", { name: "保存" }));
+  expect(await view.findByText("表示中のセンサーがありません")).toBeInTheDocument();
+  expect(view.getByRole("button", { name: "センサーの表示設定" })).toBeInTheDocument();
+  expect(view.queryByRole("region", { name: "データの更新状況" })).not.toBeInTheDocument();
+});
