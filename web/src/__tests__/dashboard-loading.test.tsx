@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import Dashboard from "../components/Dashboard";
 import * as api from "../api/sheets";
 import { useApp } from "../store";
-import { DEFAULT_THEME, type SourceRow } from "../types";
+import { DEFAULT_THEME, type CropSeasonSettings, type SourceRow } from "../types";
 import { format } from "date-fns";
 
 vi.mock("react-chartjs-2", () => ({ Line: () => null }));
@@ -47,6 +47,13 @@ function fixture(proxy = true, ftp = false, noAllowedSources = false) {
   vi.spyOn(api, "getSheetNames").mockResolvedValue(["sensor_raw", "sensor_2025"]);
   useApp.getState().setUser({ email, idToken: "synthetic-token" });
   return { registry, loadRegistry, preflight, data, events, view: () => render(<Dashboard />) };
+}
+
+function setCropSeasonSettings(sourceId: string, cropSeasonSettings: CropSeasonSettings) {
+  localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify({
+    dateRange: { type: "all" },
+    cropSeasonsBySource: { [sourceId]: cropSeasonSettings },
+  }));
 }
 
 async function settled() {
@@ -186,6 +193,7 @@ describe("dashboard loading without redundant source reads", () => {
     }));
     const screen = view();
     await settled();
+    expect(screen.queryByRole("combobox", { name: "作期：" })).not.toBeInTheDocument();
 
     const dashboardFilter = screen.getByRole("combobox", { name: "センサー：" });
     fireEvent.change(dashboardFilter, { target: { value: "id:device-b" } });
@@ -199,6 +207,101 @@ describe("dashboard loading without redundant source reads", () => {
       .querySelector('a[href="#dashboard-charts"]')).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "画面内リンク" })
       .querySelector('a[href="#measurement-info-section"]')).toBeInTheDocument();
+  });
+
+  it("filters any source with auto crop seasons by estimated season", async () => {
+    const { view, registry, data } = fixture();
+    registry.sources[0] = {
+      ...registry.sources[0],
+      displayName: "Synthetic cucumber",
+      schemaType: "m5stack",
+    };
+    setCropSeasonSettings(registry.sources[0].sourceId, { mode: "auto", gapDays: 14, seasons: [] });
+    data.mockImplementation(async (source) => ({
+      source,
+      rows: [
+        { deviceId: "sensor-a", ts: "2026-03-01T00:00:00+09:00", vwc_pct: 12 },
+        { deviceId: "sensor-a", ts: "2026-03-02T00:00:00+09:00", vwc_pct: 14 },
+        { deviceId: "sensor-a", ts: "2026-09-01T00:00:00+09:00", vwc_pct: 42 },
+      ],
+    }));
+
+    const screen = view();
+    await settled();
+    const cropFilter = screen.getByRole("combobox", { name: "作期：" });
+    expect(cropFilter).toHaveValue("all");
+    const latestSeason = within(cropFilter).getAllByRole("option")[1].getAttribute("value");
+    expect(screen.getByRole("option", { name: /2026年 作2/ })).toHaveTextContent("推定");
+    expect(cropFilter).toHaveAttribute("title", expect.stringContaining("14日"));
+
+    fireEvent.change(cropFilter, { target: { value: latestSeason } });
+    expect(screen.getByRole("combobox", { name: "表示期間：" })).toHaveValue("all");
+
+    fireEvent.click(screen.getByText("測定項目・記録表"));
+    fireEvent.click(screen.getByText("測定値を表で確認"));
+    const cards = await screen.findByTestId("measurement-cards");
+    expect(cards).toHaveTextContent("42");
+    expect(within(cards).queryByText("12", { exact: true })).not.toBeInTheDocument();
+    expect(within(cards).queryByText("14", { exact: true })).not.toBeInTheDocument();
+  });
+
+  it("filters manually named seasons on a different configured source", async () => {
+    const { view, registry, data } = fixture();
+    registry.sources[0] = {
+      ...registry.sources[0],
+      schemaType: "m5stack",
+    };
+    data.mockImplementation(async (source) => ({
+      source,
+      rows: [
+        { deviceId: "sensor-a", ts: "2026-03-01T00:00:00+09:00", vwc_pct: 12 },
+        { deviceId: "sensor-a", ts: "2026-09-01T00:00:00+09:00", vwc_pct: 42 },
+      ],
+    }));
+
+    const screen = view();
+    await settled();
+    expect(screen.queryByRole("combobox", { name: "作期：" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "作期設定" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "作期の分け方" }), {
+      target: { value: "manual" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "作期設定を保存" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("作期名と有効な開始日・終了日");
+    fireEvent.change(screen.getByRole("textbox", { name: "作期名 1" }), {
+      target: { value: "春作" },
+    });
+    fireEvent.change(screen.getByLabelText("作期1の開始日"), {
+      target: { value: "2026-03-01" },
+    });
+    fireEvent.change(screen.getByLabelText("作期1の終了日"), {
+      target: { value: "2026-07-31" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "作期を追加" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "作期名 2" }), {
+      target: { value: "秋作" },
+    });
+    fireEvent.change(screen.getByLabelText("作期2の開始日"), {
+      target: { value: "2026-08-01" },
+    });
+    fireEvent.change(screen.getByLabelText("作期2の終了日"), {
+      target: { value: "2026-12-31" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "作期設定を保存" }));
+    const cropFilter = screen.getByRole("combobox", { name: "作期：" });
+    expect(screen.getByRole("option", { name: /春作/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /秋作/ })).toBeInTheDocument();
+    fireEvent.change(cropFilter, { target: { value: "manual:2026-08-01:2026-12-31" } });
+    expect(JSON.parse(localStorage.getItem(`soil-sensor-settings-${email}`)!)
+      .cropSeasonsBySource[registry.sources[0].sourceId]).toMatchObject({
+      mode: "manual", seasons: [{ name: "春作" }, { name: "秋作" }],
+    });
+
+    fireEvent.click(screen.getByText("測定項目・記録表"));
+    fireEvent.click(screen.getByText("測定値を表で確認"));
+    const cards = await screen.findByTestId("measurement-cards");
+    expect(cards).toHaveTextContent("42");
+    expect(within(cards).queryByText("12", { exact: true })).not.toBeInTheDocument();
   });
 
   it("finishes loading and explains when no data sources are available", async () => {

@@ -43,4 +43,5 @@ describe("admin Registry table", () => {
     ));
     expect(await screen.findByRole("status")).toHaveTextContent("保存しました (3 行)");
   });
+
 });

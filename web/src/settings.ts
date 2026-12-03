@@ -1,6 +1,7 @@
-import type { EventRow, SubstrateType } from "./types";
+import type { CropSeasonSettings, EventRow, SubstrateType } from "./types";
 import type { TextPanelConfig } from "./layoutConfig";
 import { isFiniteNumber, isMetric, isNonEmptyString, isPosition, isRecord, isString, readFontSize } from "./configValidation";
+import { parseCropSeasonSettings } from "./cropSeasonSettings";
 
 /**
  * Per-user dashboard settings persisted in localStorage.
@@ -65,6 +66,8 @@ export interface UserSettings {
   showEventLabels: boolean;
   /** Substrate type per source (keyed by sourceId). */
   substrateTypes: Record<string, SubstrateType>;
+  /** Crop-season filters per source; stored locally for this account and browser. */
+  cropSeasonsBySource: Record<string, CropSeasonSettings>;
   /** Last selected data source. */
   selectedSourceId: string | null;
   /** Saved layout presets. */
@@ -111,6 +114,7 @@ function createDefaultSettings(): UserSettings {
     showSunshine: false,
     showEventLabels: true,
     substrateTypes: {},
+    cropSeasonsBySource: {},
     selectedSourceId: null,
     savedPresets: [],
     localEvents: [],
@@ -297,6 +301,7 @@ export function loadSettings(email: string): UserSettings {
       ...defaults, ...readDisplaySettings(stored),
       layoutsBySource: readMap(stored.layoutsBySource, readLayout),
       layoutsBySubstrate: readMap(stored.layoutsBySubstrate, readSubstrateLayouts),
+      cropSeasonsBySource: readMap(stored.cropSeasonsBySource, parseCropSeasonSettings),
       deviceNamesBySource: readMap(stored.deviceNamesBySource, (value) =>
         isRecord(value) ? readMap(value, readString) : undefined),
       hiddenDevicesBySource: readMap(stored.hiddenDevicesBySource, (value) =>

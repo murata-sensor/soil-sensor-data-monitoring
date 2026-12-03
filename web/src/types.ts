@@ -16,6 +16,20 @@ export interface AclRow {
 
 export type AccessMode = "direct" | "proxy";
 
+export type CropSeasonMode = "off" | "auto" | "manual";
+
+export interface CropSeasonDefinition {
+  name: string;
+  start: string;
+  end: string;
+}
+
+export interface CropSeasonSettings {
+  mode: CropSeasonMode;
+  gapDays: number;
+  seasons: CropSeasonDefinition[];
+}
+
 export interface SourceRow {
   sourceId: string;
   displayName: string;

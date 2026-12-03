@@ -18,7 +18,7 @@ import {
   SCHEMA_EXTRA_PANELS,
   SUBSTRATE_OPTIONS,
   getPanelsForSubstrate,
-  type EventRow, type SourceRow, type SubstrateType, type ThemePanel,
+  type CropSeasonSettings, type EventRow, type SourceRow, type SubstrateType, type ThemePanel,
 } from "../types";
 import type { NormalizedRow } from "../adapters";
 import { applyDeviceReplacements, applyReplacementsToLayout, type DeviceReplacement } from "../deviceReplacements";
@@ -35,7 +35,10 @@ import { LatestMeasurements } from "./LatestMeasurements";
 import { MeasurementHelp } from "./MeasurementHelp";
 import { MeasurementTable } from "./MeasurementTable";
 import { ChartValueReadout } from "./ChartValueReadout";
+import { CropSeasonSettingsDialog } from "./CropSeasonSettingsDialog";
 import { findClosestChartTimestamp } from "../chartReadout";
+import { getCropSeasons } from "../cropSeasons";
+import { DEFAULT_CROP_SEASON_SETTINGS } from "../cropSeasonSettings";
 import type { Metric } from "../types";
 import { toCsv } from "../csv";
 
@@ -108,10 +111,12 @@ export default function Dashboard() {
   const [needsConsent, setNeedsConsent] = useState(false);
   const [settings, setSettingsState] = useState<UserSettings | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showCropSeasonSettings, setShowCropSeasonSettings] = useState(false);
   const [sheetNames, setSheetNames] = useState<string[]>([]);
   const [customLayoutResetKey, setCustomLayoutResetKey] = useState(0);
   const [viewMode, setViewMode] = useState<"edit" | "view">("edit");
   const [selectedDeviceFilter, setSelectedDeviceFilter] = useState("all");
+  const [selectedCropSeasonId, setSelectedCropSeasonId] = useState("all");
   const registryRequest = useRef(0);
   const registryRetry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isViewMode = viewMode === "view";
@@ -124,6 +129,7 @@ export default function Dashboard() {
   }, [user, settings]);
 
   useEffect(() => setSelectedDeviceFilter("all"), [selectedSourceId]);
+  useEffect(() => setSelectedCropSeasonId("all"), [selectedSourceId]);
 
   // Load settings when user logs in
   useEffect(() => {
@@ -328,17 +334,56 @@ export default function Dashboard() {
     [visibleEvents, settings?.localEvents],
   );
 
+  const cropSeasonSettings = selectedSourceId
+    ? getOwnValue(settings?.cropSeasonsBySource, selectedSourceId) ?? DEFAULT_CROP_SEASON_SETTINGS
+    : DEFAULT_CROP_SEASON_SETTINGS;
+  const cropSeasons = useMemo(
+    () => getCropSeasons(rows ?? [], cropSeasonSettings),
+    [rows, cropSeasonSettings],
+  );
+  const cropSeasonOptions = useMemo(() => {
+    const seasonCounts = new Map<number, number>();
+    return cropSeasons.map((season) => {
+      const start = new Date(season.startMs);
+      const end = new Date(season.endMs);
+      const year = start.getFullYear();
+      const seasonNumber = (seasonCounts.get(year) ?? 0) + 1;
+      seasonCounts.set(year, seasonNumber);
+      const endLabel = end.getFullYear() === year ? format(end, "M/d") : format(end, "yyyy/M/d");
+      return {
+        id: season.id,
+        label: cropSeasonSettings.mode === "manual"
+          ? `${season.name}（${format(start, "yyyy/M/d")}〜${endLabel}）`
+          : `${year}年 作${seasonNumber}（${format(start, "M/d")}〜${endLabel}、推定）`,
+      };
+    }).reverse();
+  }, [cropSeasons, cropSeasonSettings.mode]);
+  const showCropSeasonFilter = cropSeasonSettings.mode === "manual"
+    ? cropSeasons.length > 0
+    : cropSeasonSettings.mode === "auto" && cropSeasons.length > 1;
+  const activeCropSeason = cropSeasons.find((season) => season.id === selectedCropSeasonId) ?? null;
+  const effectiveCropSeasonId = activeCropSeason?.id ?? "all";
+
   // Filter rows by date range
+  const cropFilteredRows = useMemo(() => {
+    const sourceRows = rows ?? [];
+    if (!activeCropSeason) return sourceRows;
+    return sourceRows.filter((row) => {
+      if (!row.ts) return false;
+      const timestamp = parseTs(row.ts);
+      return timestamp >= activeCropSeason.startMs && timestamp <= activeCropSeason.endMs;
+    });
+  }, [rows, activeCropSeason]);
   const rangeRows = useMemo(() => {
-    if (!rows || !settings) return rows ?? [];
+    if (!settings) return cropFilteredRows;
     const range = dateRangeToMs(settings.dateRange);
-    if (!range) return rows;
-    return rows.filter((r) => {
+    if (!range) return cropFilteredRows;
+    return cropFilteredRows.filter((r) => {
       if (!r.ts) return false;
       const ms = parseTs(r.ts);
       return ms >= range.start && ms <= range.end;
     });
-  }, [rows, settings]);
+  }, [cropFilteredRows, settings]);
 
   const hasAnnualLayouts = layouts.some((layout) =>
     layout.sourceId === selectedSourceId && layout.year !== undefined);
@@ -755,6 +800,7 @@ export default function Dashboard() {
                 onChange={(e) => {
                   setRows(null);
                   setSelectedDeviceFilter("all");
+                  setSelectedCropSeasonId("all");
                   const newId = e.target.value || null;
                   setSelectedSource(newId);
                   updateSettings({ selectedSourceId: newId });
@@ -811,6 +857,48 @@ export default function Dashboard() {
                 </select>
               </div>
             )}
+            {selected && (
+              <button
+                type="button"
+                onClick={() => setShowCropSeasonSettings(true)}
+                className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 sm:text-sm"
+              >
+                作期設定
+              </button>
+            )}
+            {showCropSeasonFilter && (
+              <div className="flex items-center gap-1 min-w-0">
+                <label htmlFor="dashboard-crop-season" className="text-slate-600 shrink-0 text-xs sm:text-sm">
+                  <span className="sm:hidden">作：</span>
+                  <span className="hidden sm:inline">作期：</span>
+                </label>
+                <select
+                  id="dashboard-crop-season"
+                  aria-label="作期："
+                  aria-describedby="dashboard-crop-season-help"
+                  title={cropSeasonSettings.mode === "auto"
+                    ? `記録間隔が${cropSeasonSettings.gapDays}日を超えた箇所から作期を推定しています。通信停止期間も分割されることがあります。`
+                    : "設定した作期の日付範囲で測定データを絞り込みます。"}
+                  value={effectiveCropSeasonId}
+                  onChange={(event) => {
+                    setSelectedCropSeasonId(event.target.value);
+                    setYearOverride(null);
+                    updateSettings({ dateRange: { type: "all" } });
+                  }}
+                  className="w-36 max-w-40 min-w-0 border rounded px-1 py-1 bg-white text-xs sm:px-2 sm:text-sm"
+                >
+                  <option value="all">すべての作</option>
+                  {cropSeasonOptions.map((season) => (
+                    <option key={season.id} value={season.id}>{season.label}</option>
+                  ))}
+                </select>
+                <span id="dashboard-crop-season-help" className="sr-only">
+                  {cropSeasonSettings.mode === "auto"
+                    ? `記録間隔が${cropSeasonSettings.gapDays}日を超えた箇所から作期を推定します。通信停止期間も作期の境界と判定されることがあります。`
+                    : "設定した作期の日付範囲で絞り込みます。"}
+                </span>
+              </div>
+            )}
             <div className="flex items-center gap-2 flex-wrap">
               <label htmlFor="dashboard-date-range" className="text-slate-600 shrink-0 text-xs sm:text-sm">
                 <span className="sm:hidden">期間：</span>
@@ -821,6 +909,7 @@ export default function Dashboard() {
                 aria-label="表示期間："
                 value={settings?.dateRange.type || "last7d"}
                 onChange={(e) => {
+                  setSelectedCropSeasonId("all");
                   const value = e.target.value;
                   if (value === "latestRecord" && latestRecordDay) {
                     setYearOverride(null);
@@ -882,6 +971,7 @@ export default function Dashboard() {
                   <input id="dashboard-date-start" type="date" className="border rounded px-1 py-0.5 text-xs"
                     value={settings.dateRange.start || ""}
                     onChange={(e) => {
+                      setSelectedCropSeasonId("all");
                       setYearOverride(null);
                       updateSettings({ dateRange: { ...settings.dateRange, start: e.target.value } });
                     }} />
@@ -890,6 +980,7 @@ export default function Dashboard() {
                     <input id="dashboard-date-end" type="date" className="border rounded px-1 py-0.5 text-xs"
                     value={settings.dateRange.end || ""}
                     onChange={(e) => {
+                      setSelectedCropSeasonId("all");
                       setYearOverride(null);
                       updateSettings({ dateRange: { ...settings.dateRange, end: e.target.value } });
                     }} />
@@ -1124,6 +1215,24 @@ export default function Dashboard() {
           onSavePreset={handleSavePreset}
           onLoadPreset={handleLoadPreset}
           onDeletePreset={handleDeletePreset}
+        />
+      )}
+      {showCropSeasonSettings && selected && settings && (
+        <CropSeasonSettingsDialog
+          sourceName={selected.displayName}
+          settings={cropSeasonSettings}
+          onSave={(cropSeasons: CropSeasonSettings) => {
+            updateSettings({
+              cropSeasonsBySource: {
+                ...settings.cropSeasonsBySource,
+                [selected.sourceId]: cropSeasons,
+              },
+            });
+            setSelectedCropSeasonId("all");
+            setYearOverride(null);
+            setShowCropSeasonSettings(false);
+          }}
+          onClose={() => setShowCropSeasonSettings(false)}
         />
       )}
     </div>

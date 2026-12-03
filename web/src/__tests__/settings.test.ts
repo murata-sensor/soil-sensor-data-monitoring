@@ -63,7 +63,7 @@ describe("independent default dashboard settings", () => {
     }
     const first = loadSettings(firstEmail);
     const second = loadSettings(secondEmail);
-    for (const field of ["dateRange", "panelSettings", "layoutsBySource", "deviceColors",
+    for (const field of ["dateRange", "panelSettings", "layoutsBySource", "deviceColors", "cropSeasonsBySource",
       "hiddenDevicesBySource", "substrateTypes", "savedPresets", "localEvents", "textOverrides", "userTextPanels", "userChartPanels"] as const) {
       expect(first[field], field).not.toBe(second[field]);
     }
@@ -71,15 +71,33 @@ describe("independent default dashboard settings", () => {
     first.panelSettings.vwc = { yMin: 10 };
     first.layoutsBySource["source-a"] = layout;
     first.deviceColors["synthetic-device"] = "#123456";
+    first.cropSeasonsBySource["source-a"] = {
+      mode: "manual", gapDays: 14, seasons: [{ name: "Spring", start: "2026-03-01", end: "2026-07-31" }],
+    };
     first.hiddenDevicesBySource["source-a"] = { retired: true };
     first.textOverrides!["synthetic-panel"] = "First account";
     expect(second.dateRange.type).toBe("last7d");
     expect(second.panelSettings).toEqual({});
     expect(second.layoutsBySource).toEqual({});
     expect(second.deviceColors).toEqual({});
+    expect(second.cropSeasonsBySource).toEqual({});
     expect(second.hiddenDevicesBySource).toEqual({});
     expect(second.textOverrides).toEqual({});
     expect(second.showAirTemperature).toBe(stored === "partial");
+  });
+
+  it("persists crop-season settings per account and source", () => {
+    const first = loadSettings("first@example.test");
+    const cropSeasonSettings = {
+      mode: "auto" as const, gapDays: 21, seasons: [],
+    };
+    first.cropSeasonsBySource["source-a"] = cropSeasonSettings;
+    saveSettings("first@example.test", first);
+
+    expect(loadSettings("first@example.test").cropSeasonsBySource).toEqual({
+      "source-a": cropSeasonSettings,
+    });
+    expect(loadSettings("second@example.test").cropSeasonsBySource).toEqual({});
   });
 
   it("does not change later loads or another account when one account saves changes", () => {
@@ -93,6 +111,7 @@ describe("independent default dashboard settings", () => {
     expect(loadSettings("second@example.test")).toMatchObject({
       dateRange: { type: "last7d" }, panelSettings: {}, layoutsBySource: {},
     });
+
     expect(loadSettings("second@example.test").bgColor).toBeUndefined();
   });
 });
@@ -123,12 +142,19 @@ describe("damaged stored dashboard settings", () => {
     store({
       userChartPanels: "broken", userTextPanels: {}, localEvents: 42, savedPresets: {},
       substrateTypes: null, layoutsBySource: null, panelSettings: [], deviceColors: [], textOverrides: [],
+      cropSeasonsBySource: {
+        valid: { mode: "manual", gapDays: 14, seasons: [{ name: "Spring", start: "2026-03-01", end: "2026-07-31" }] },
+        invalid: { mode: "manual", gapDays: 14, seasons: [] },
+      },
       bgColor: "#123456", showAirTemperature: true, dateRange: { type: "all" },
     });
     const settings = loadSettings(email);
     expect(settings).toMatchObject({
       userChartPanels: [], userTextPanels: [], localEvents: [], savedPresets: [],
       substrateTypes: {}, layoutsBySource: {}, panelSettings: {}, deviceColors: {}, textOverrides: {},
+      cropSeasonsBySource: {
+        valid: { mode: "manual", gapDays: 14, seasons: [{ name: "Spring", start: "2026-03-01", end: "2026-07-31" }] },
+      },
       bgColor: "#123456", showAirTemperature: true, dateRange: { type: "all" },
     });
   });
