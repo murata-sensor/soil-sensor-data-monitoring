@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import type { NormalizedRow, NumericField } from "../adapters/normalized";
 import { deviceDisplayName, parseTs } from "../settings";
@@ -91,6 +91,9 @@ export function LatestMeasurements({
   rows, deviceNames, metrics,
 }: { rows: NormalizedRow[]; deviceNames?: Record<string, string>; metrics?: Metric[] }) {
   const now = Date.now();
+  const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
+  const detailsContentId = useId();
+  const mobileDetailsRef = useRef<HTMLDetailsElement>(null);
 
   const { devices, availableMetrics } = useMemo(() => {
     const latestByDevice = new Map<string, DeviceMeasurements>();
@@ -133,16 +136,34 @@ export function LatestMeasurements({
     <section aria-labelledby="latest-measurements-title" className="mb-3 rounded-xl border border-slate-200 bg-white px-3 py-1 text-slate-800 shadow-sm md:mb-4 md:px-4 md:py-3">
       <h2 id="latest-measurements-title" className="sr-only md:not-sr-only md:text-sm md:font-semibold">データの更新状況</h2>
       {longGapDeviceCount > 0 && (
-        <p role="status" className="my-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-          {longGapDeviceCount}台の最終測定から7日以上経過しています。測定間隔はデータソースによって異なります。
-        </p>
+        <div role="status" className="my-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <span>{longGapDeviceCount}台の最終測定から7日以上経過しています。測定間隔はデータソースによって異なります。</span>
+          <button
+            type="button"
+            aria-controls={detailsContentId}
+            aria-expanded={mobileDetailsOpen}
+            className="shrink-0 font-medium text-amber-950 underline underline-offset-2"
+            onClick={() => {
+              if (mobileDetailsRef.current) mobileDetailsRef.current.open = true;
+              setMobileDetailsOpen(true);
+            }}
+          >
+            機器ごとの記録を見る
+          </button>
+        </div>
       )}
       <div className="hidden md:block">
         <p className="mt-1 text-xs text-slate-600">{description}</p>
         <DeviceMeasurementList devices={devices} availableMetrics={availableMetrics} deviceNames={deviceNames} now={now} />
       </div>
-      <details className="group rounded-lg border border-slate-200 px-3 md:hidden">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2">
+      <details
+        ref={mobileDetailsRef}
+        className="group rounded-lg border border-slate-200 px-3 md:hidden"
+      >
+        <summary
+          className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2"
+          onClick={() => setMobileDetailsOpen(!mobileDetailsRef.current?.open)}
+        >
           <span className="text-sm font-semibold">データの更新状況</span>
           <span className="flex min-w-0 items-center gap-1 text-xs text-slate-600">
             {devices.length === 0 ? "日時不明" : `${devices.length}台・最新 ${latestTimestamp === null ? "日時不明" : formatElapsed(latestTimestamp, now)}`}
@@ -151,7 +172,7 @@ export function LatestMeasurements({
             <path d="m5 7.5 5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </summary>
-        <div className="pb-3">
+        <div id={detailsContentId} className="pb-3">
           <p className="mt-1 text-xs text-slate-600">{description}</p>
           <DeviceMeasurementList devices={devices} availableMetrics={availableMetrics} deviceNames={deviceNames} now={now} />
         </div>

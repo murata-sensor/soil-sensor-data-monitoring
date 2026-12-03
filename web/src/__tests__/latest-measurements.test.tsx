@@ -69,6 +69,15 @@ it("calls out records older than seven days without claiming a connection failur
 
   expect(view.getByRole("status")).toHaveTextContent("1台の最終測定から7日以上経過しています");
   expect(view.getByRole("status")).toHaveTextContent("測定間隔はデータソースによって異なります");
+  const details = view.getByText(/1台・最新/).closest("details")!;
+  expect(details).not.toHaveAttribute("open");
+  const detailsButton = view.getByRole("button", { name: "機器ごとの記録を見る" });
+  fireEvent.click(detailsButton);
+  expect(details).toHaveAttribute("open");
+  expect(detailsButton).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(view.getByText(/1台・最新/));
+  expect(details).not.toHaveAttribute("open");
+  expect(detailsButton).toHaveAttribute("aria-expanded", "false");
   const notices = view.getAllByText("7日以上記録なし");
   expect(notices).toHaveLength(2);
   expect(notices.every((notice) => notice.closest("li")?.textContent?.includes("old-device"))).toBe(true);
@@ -95,5 +104,6 @@ it("does not show a stale notice when the newest record is within seven days", (
   ]} />);
 
   expect(view.queryByRole("status")).not.toBeInTheDocument();
+  expect(view.queryByRole("button", { name: "機器ごとの記録を見る" })).not.toBeInTheDocument();
   expect(view.queryByText("7日以上記録なし")).not.toBeInTheDocument();
 });
