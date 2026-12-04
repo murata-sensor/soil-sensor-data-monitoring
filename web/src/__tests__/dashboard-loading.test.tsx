@@ -8,6 +8,7 @@ import { DEFAULT_THEME, type CropSeasonSettings, type SourceRow } from "../types
 import { format } from "date-fns";
 
 vi.mock("react-chartjs-2", () => ({ Line: () => null }));
+const gridWidth = vi.hoisted(() => ({ value: 1200 }));
 vi.mock("react-grid-layout", () => ({
   ResponsiveGridLayout: ({ children, layouts, rowHeight }: {
     children: ReactNode;
@@ -18,7 +19,7 @@ vi.mock("react-grid-layout", () => ({
       {children}
     </div>
   ),
-  useContainerWidth: () => ({ width: 1200, containerRef: null }),
+  useContainerWidth: () => ({ width: gridWidth.value, containerRef: null }),
 }));
 
 const email = "viewer@example.test";
@@ -62,6 +63,7 @@ async function settled() {
 }
 
 afterEach(() => {
+  gridWidth.value = 1200;
   cleanup();
   useApp.getState().setUser(null);
   localStorage.clear();
@@ -140,6 +142,17 @@ describe("dashboard loading without redundant source reads", () => {
       { x: 0, y: 8, w: 6 },
     ]);
     expect(JSON.parse(localStorage.getItem(`soil-sensor-settings-${email}`)!)).not.toHaveProperty("layoutsBySource");
+  });
+
+  it("bases grid row height on the measured container width", async () => {
+    vi.stubGlobal("innerWidth", 1200);
+    gridWidth.value = 390;
+    const { view, registry } = fixture();
+    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    const screen = view();
+    await settled();
+
+    expect(screen.getByTestId("responsive-grid")).toHaveAttribute("data-row-height", "52");
   });
 
   it("explains when the selected date range contains no measurements", async () => {

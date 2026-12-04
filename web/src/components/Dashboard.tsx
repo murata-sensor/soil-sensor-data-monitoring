@@ -1321,8 +1321,7 @@ function GridContainer({ layout, panels, filteredRows, visibleEvents, colors, se
   readOnly?: boolean;
 }) {
   const { width, containerRef } = useContainerWidth();
-  const viewportWidth = typeof window === "undefined" ? width : window.innerWidth;
-  const rowHeight = viewportWidth < 640 ? 52 : viewportWidth < 1024 ? 64 : 68;
+  const rowHeight = width < 640 ? 52 : width < 1024 ? 64 : 68;
 
   // Build merged layout: chart panels + user text/chart panels
   const mergedLayout = useMemo(() => {
