@@ -45,8 +45,9 @@ it("shows only metrics relevant to the selected substrate", () => {
 });
 
 it("keeps the mobile status compact and expandable", () => {
+  const timestamp = new Date(Date.now() - 3 * 86400000).toISOString();
   const view = render(<LatestMeasurements rows={[
-    { deviceId: "a", ts: "2026-01-02T03:00:00Z", vwc_pct: 12 },
+    { deviceId: "a", ts: timestamp, vwc_pct: 12 },
   ]} />);
   const summary = view.getByText(/1台・最新/);
   const disclosure = summary.closest("details")!;
@@ -68,17 +69,19 @@ it("calls out records older than seven days without claiming a connection failur
   ]} />);
 
   expect(view.getByRole("status")).toHaveTextContent("1台の最終測定から7日以上経過しています");
+  expect(view.getByRole("status")).toHaveTextContent("最新は8日前");
   expect(view.getByRole("status")).toHaveTextContent("測定間隔はデータソースによって異なります");
-  const details = view.getByText(/1台・最新/).closest("details")!;
+  const detailsSummary = view.getByText("機器ごとの記録を見る");
+  const details = detailsSummary.closest("details")!;
+  const summary = detailsSummary.closest("summary")!;
   expect(details).not.toHaveAttribute("open");
-  const detailsButton = view.getByRole("button", { name: "機器ごとの記録を見る" });
-  expect(detailsButton).toHaveClass("min-h-11");
-  fireEvent.click(detailsButton);
+  expect(summary).toHaveClass("min-h-11");
+  fireEvent.click(detailsSummary);
   expect(details).toHaveAttribute("open");
-  expect(detailsButton).toHaveAttribute("aria-expanded", "true");
-  fireEvent.click(view.getByText(/1台・最新/));
+  expect(summary).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(detailsSummary);
   expect(details).not.toHaveAttribute("open");
-  expect(detailsButton).toHaveAttribute("aria-expanded", "false");
+  expect(summary).toHaveAttribute("aria-expanded", "false");
   const notices = view.getAllByText("7日以上記録なし");
   expect(notices).toHaveLength(2);
   expect(notices.every((notice) => notice.closest("li")?.textContent?.includes("old-device"))).toBe(true);

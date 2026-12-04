@@ -131,6 +131,9 @@ export function LatestMeasurements({
   ), null);
   const longGapDeviceCount = devices.filter(([, device]) =>
     device.latest !== null && now - device.latest >= LONGEST_EXPECTED_GAP_MS).length;
+  const latestSummary = devices.length === 0
+    ? "日時不明"
+    : `${devices.length}台・最新 ${latestTimestamp === null ? "日時不明" : formatElapsed(latestTimestamp, now)}`;
   const description = "取得済みデータ全体から表示します。経過時間は目安で、更新遅延の判定ではありません。7日以上新しい測定記録がない場合に注意を表示しますが、通信状態を判定するものではありません。日時はこの端末のタイムゾーンです。";
 
   useEffect(() => {
@@ -142,19 +145,9 @@ export function LatestMeasurements({
       <h2 id="latest-measurements-title" className="sr-only md:not-sr-only md:text-sm md:font-semibold">データの更新状況</h2>
       {longGapDeviceCount > 0 && !staleNoticeDismissed && (
         <div role="status" className="relative my-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 pr-12 text-sm text-amber-950">
-          <span className="min-w-0 flex-1">{longGapDeviceCount}台の最終測定から7日以上経過しています。測定間隔はデータソースによって異なります。</span>
-          <button
-            type="button"
-            aria-controls={detailsContentId}
-            aria-expanded={mobileDetailsOpen}
-            className="basis-full min-h-11 shrink-0 py-2 font-medium text-amber-950 underline underline-offset-2 sm:basis-auto"
-            onClick={() => {
-              if (mobileDetailsRef.current) mobileDetailsRef.current.open = true;
-              setMobileDetailsOpen(true);
-            }}
-          >
-            機器ごとの記録を見る
-          </button>
+          <span className="min-w-0 flex-1">
+            {longGapDeviceCount}台の最終測定から7日以上経過しています（最新は{latestTimestamp === null ? "日時不明" : formatElapsed(latestTimestamp, now)}）。測定間隔はデータソースによって異なります。
+          </span>
           <button
             type="button"
             aria-label="通知を一時的に閉じる"
@@ -174,16 +167,20 @@ export function LatestMeasurements({
       </div>
       <details
         ref={mobileDetailsRef}
-        className="group rounded-lg border border-slate-200 px-3 md:hidden"
+        className="group border-t border-slate-200 md:hidden"
       >
         <summary
           className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2"
+          aria-controls={detailsContentId}
+          aria-expanded={mobileDetailsOpen}
           onClick={() => setMobileDetailsOpen(!mobileDetailsRef.current?.open)}
         >
-          <span className="text-sm font-semibold">データの更新状況</span>
-          <span className="flex min-w-0 items-center gap-1 text-xs text-slate-600">
-            {devices.length === 0 ? "日時不明" : `${devices.length}台・最新 ${latestTimestamp === null ? "日時不明" : formatElapsed(latestTimestamp, now)}`}
+          <span className="text-sm font-semibold">
+            {longGapDeviceCount > 0 && !staleNoticeDismissed ? "機器ごとの記録を見る" : "データの更新状況"}
           </span>
+          {!(longGapDeviceCount > 0 && !staleNoticeDismissed) && (
+            <span className="flex min-w-0 items-center gap-1 text-xs text-slate-600">{latestSummary}</span>
+          )}
           <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4 shrink-0 text-slate-500 transition-transform group-open:rotate-180">
             <path d="m5 7.5 5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>

@@ -84,7 +84,8 @@ describe("dashboard loading without redundant source reads", () => {
     await settled();
 
     expect(screen.getByRole("combobox", { name: "データソース：" })).toBeInTheDocument();
-    const toggle = screen.getByRole("button", { name: "表示条件・操作" });
+    const toggle = screen.getByRole("button", { name: /^表示条件・操作/ });
+    expect(toggle).toHaveAccessibleName(/全期間/);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("combobox", { name: "表示期間：" })).not.toBeInTheDocument();
 
@@ -94,6 +95,42 @@ describe("dashboard loading without redundant source reads", () => {
     expect(screen.getByRole("button", { name: "ログアウト" })).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(`soil-sensor-settings-${email}`)!))
       .toEqual({ dateRange: { type: "all" } });
+  });
+
+  it("summarizes the active mobile substrate, date range, and sensor filter", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const { view, registry, data } = fixture();
+    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    const savedSettings = {
+      dateRange: { type: "last7d" },
+      substrateTypes: { [registry.sources[0].sourceId]: "cocopeat" },
+    };
+    localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify(savedSettings));
+    const timestamp = new Date().toISOString();
+    data.mockImplementation(async (source) => ({
+      source,
+      rows: [
+        { deviceId: "device-a", ts: timestamp, vwc_pct: 12 },
+        { deviceId: "device-b", ts: timestamp, vwc_pct: 14 },
+      ],
+    }));
+
+    const screen = view();
+    await settled();
+    const toggle = screen.getByRole("button", { name: /^表示条件・操作/ });
+    expect(toggle).toHaveAccessibleName(/ココピート.*7日間.*全センサー/);
+
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByRole("combobox", { name: "センサー：" }), {
+      target: { value: "id:device-b" },
+    });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAccessibleName(/ココピート.*7日間.*device-b/);
+    expect(JSON.parse(localStorage.getItem(`soil-sensor-settings-${email}`)!)).toEqual(savedSettings);
   });
 
   it("starts in view mode and only exposes editing controls after an explicit switch", async () => {
@@ -115,6 +152,21 @@ describe("dashboard loading without redundant source reads", () => {
     expect(screen.queryByRole("button", { name: "設定" })).not.toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(`soil-sensor-settings-${email}`)!))
       .toEqual({ dateRange: { type: "all" } });
+  });
+
+  it("explains how to reveal chart values when measurements are available", async () => {
+    const { view, registry, data } = fixture();
+    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    data.mockImplementation(async (source) => ({
+      source,
+      rows: [{ deviceId: "device-a", ts: new Date().toISOString(), vwc_pct: 12 }],
+    }));
+
+    const screen = view();
+    await settled();
+
+    expect(screen.getByText("グラフをタップすると、選択時刻に近い測定値を確認できます。"))
+      .toBeInTheDocument();
   });
 
   it("shows M5Stack latest times from loaded data even outside the selected period", async () => {

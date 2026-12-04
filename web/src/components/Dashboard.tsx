@@ -797,6 +797,32 @@ export default function Dashboard() {
     );
   }
 
+  const mobileConditionSummary = (() => {
+    if (!selected || !settings) return "条件を表示";
+    const parts: string[] = [];
+    if (selected.schemaType === "remote-ftp") {
+      parts.push(`シート ${ftpSheetName}`);
+    } else if (selected.schemaType === "m5stack" || selected.schemaType === "mechatrax") {
+      const substrate = getOwnValue(settings.substrateTypes, selected.sourceId) ?? "soil";
+      parts.push(SUBSTRATE_OPTIONS.find((option) => option.value === substrate)?.label ?? "培地");
+    }
+    if (showCropSeasonFilter) {
+      parts.push(effectiveCropSeasonId === "all"
+        ? "全作期"
+        : cropSeasonOptions.find((season) => season.id === effectiveCropSeasonId)?.label ?? "作期");
+    }
+    parts.push(settings.dateRange.type === "custom"
+      ? "期間指定"
+      : DATE_RANGE_OPTIONS.find((option) => option.value === settings.dateRange.type)?.label ?? "期間");
+    if (deviceFilterOptions.length > 1) {
+      const deviceId = effectiveDeviceFilter === "all" ? "" : effectiveDeviceFilter.slice(3);
+      parts.push(effectiveDeviceFilter === "all"
+        ? "全センサー"
+        : deviceId ? deviceDisplayName(deviceId, deviceNames) : "装置番号なし");
+    }
+    return parts.join("・");
+  })();
+
   return (
     <div className={`min-h-screen ${isViewMode ? "view-mode" : ""}`} style={{ background: settings?.bgColor || theme.bg, color: theme.text }}>
       <header id="dashboard-top" className={`dashboard-header px-4 sm:px-6 py-3 sm:py-4 border-b ${isViewMode ? "print:hidden" : ""}`}
@@ -832,11 +858,17 @@ export default function Dashboard() {
               aria-expanded={mobileHeaderOpen}
               aria-controls={mobileControlsId}
               onClick={() => setMobileHeaderOpen((open) => !open)}
-              className="inline-flex min-h-11 w-full items-center justify-between rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 sm:hidden"
+              className="inline-flex min-h-11 w-full items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 sm:hidden"
             >
-              <span>表示条件・操作</span>
+              <span className="shrink-0">表示条件・操作</span>
+              <span
+                title={mobileConditionSummary}
+                className="min-w-0 flex-1 truncate text-right text-xs font-normal text-slate-600"
+              >
+                {mobileConditionSummary}
+              </span>
               <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"
-                className={`h-4 w-4 text-slate-500 transition-transform ${mobileHeaderOpen ? "rotate-180" : ""}`}>
+                className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${mobileHeaderOpen ? "rotate-180" : ""}`}>
                 <path d="m5 7.5 5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
@@ -1189,6 +1221,11 @@ export default function Dashboard() {
                   />
                 )}
               </div>
+              {deviceFilteredRows.length > 0 && (
+                <p className="mb-2 text-xs text-slate-600">
+                  グラフをタップすると、選択時刻に近い測定値を確認できます。
+                </p>
+              )}
               {customLayout ? (
                 <CustomLayoutDashboard
                   key={`custom-layout-${selectedSourceId ?? "none"}-${activeYear}-${customLayoutResetKey}`}
