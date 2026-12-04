@@ -73,7 +73,7 @@ async function dashboard(theme: unknown, layouts: unknown[] = []) {
 }
 
 async function expectUsableDashboard(view: Awaited<ReturnType<typeof dashboard>>["view"]) {
-  await waitFor(() => expect(view.getByRole("option", { name: "Synthetic measurements [pc-serial]" })).toBeInTheDocument());
+  expect(view.queryByRole("combobox", { name: "データソース：" })).not.toBeInTheDocument();
   expect(view.queryByRole("alert")).not.toBeInTheDocument();
   expect(view.getByRole("option", { name: "全期間" })).toHaveProperty("selected", true);
   expect(view.container.querySelector(".min-h-screen")).toHaveStyle({ background: "#123456" });

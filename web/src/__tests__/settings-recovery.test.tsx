@@ -40,7 +40,8 @@ function fixture(stored: Record<string, unknown>, sourceId = defaultSource.sourc
 }
 
 async function expectUsableDashboard(view: ReturnType<typeof fixture>) {
-  await waitFor(() => expect(view.getByRole("option", { name: "Synthetic measurements [mechatrax]" })).toBeInTheDocument());
+  await waitFor(() => expect(view.getByRole("combobox", { name: "培地：" })).toBeInTheDocument());
+  expect(view.queryByRole("combobox", { name: "データソース：" })).not.toBeInTheDocument();
   expect(view.getByText("Soil Sensor Monitor")).toBeInTheDocument();
   expect(view.getByRole("option", { name: "24時間" })).toHaveProperty("selected", true);
   expect(view.container.firstElementChild).toHaveStyle({ background: "#123456" });

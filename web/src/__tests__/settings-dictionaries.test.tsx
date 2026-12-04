@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import Dashboard from "../components/Dashboard";
-import { CustomLayoutDashboard } from "../components/CustomLayoutDashboard";
+import { CustomLayoutDashboard as CustomLayoutDashboardRenderer } from "../components/CustomLayoutDashboard";
+import { ChartSelectionProvider } from "../components/ChartSelectionContext";
 import * as api from "../api/sheets";
 import { useApp } from "../store";
 import { DEFAULT_THEME, type SourceRow, type ThemePanel } from "../types";
@@ -27,6 +28,14 @@ vi.mock("react-grid-layout", () => ({
   ResponsiveGridLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   useContainerWidth: () => ({ width: containerWidth.value, containerRef: null }),
 }));
+
+function CustomLayoutDashboard(props: ComponentProps<typeof CustomLayoutDashboardRenderer>) {
+  return (
+    <ChartSelectionProvider rows={props.rows}>
+      <CustomLayoutDashboardRenderer {...props} />
+    </ChartSelectionProvider>
+  );
+}
 
 const reservedIds = ["toString", "constructor", "__proto__"];
 const source: SourceRow = {
