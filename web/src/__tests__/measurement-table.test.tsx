@@ -39,11 +39,15 @@ it("paginates records and retains intervals across page boundaries", async () =>
     deviceId: "a", ts: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(), vwc_pct: index,
   }))} />);
   fireEvent.click(view.getByText("測定値を表で確認"));
+  const cards = await view.findByRole("region", { name: "測定記録一覧" });
+  expect(cards).toHaveClass("max-h-[50vh]", "overflow-y-auto");
+  expect(within(cards).getByText("測定記録 1〜25件 / 26件")).toHaveClass("sticky", "top-0");
   expect(await view.findByText("1 / 2ページ（26件）")).toBeInTheDocument();
   expect(within(view.getByRole("table")).getAllByRole("row")).toHaveLength(26);
   expect(within(view.getByRole("table")).getAllByRole("row").at(-1)).toHaveTextContent("1分");
   fireEvent.click(view.getByRole("button", { name: "次へ" }));
   expect(view.getByText("2 / 2ページ（26件）")).toBeInTheDocument();
+  expect(within(cards).getByText("測定記録 26〜26件 / 26件")).toBeInTheDocument();
   expect(view.getByRole("button", { name: "次へ" })).toBeDisabled();
   expect(within(view.getByRole("table")).getAllByRole("row")).toHaveLength(2);
 });

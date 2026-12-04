@@ -95,6 +95,8 @@ function MeasurementTableContent({
   const lastPage = Math.max(0, Math.ceil(entries.length / PAGE_SIZE) - 1);
   const currentPage = Math.min(page, lastPage);
   const visible = entries.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
+  const firstVisibleIndex = currentPage * PAGE_SIZE + 1;
+  const lastVisibleIndex = currentPage * PAGE_SIZE + visible.length;
 
   return (
     <div className="mt-3">
@@ -116,30 +118,41 @@ function MeasurementTableContent({
         <p className="mt-3">表示期間に記録がありません</p>
       ) : (
         <>
-          <div className="mt-3 space-y-2 md:hidden" data-testid="measurement-cards">
-            {visible.map(({ row, index, ts, interval }) => (
-              <article key={index} aria-label={`測定記録 ${index + 1}`} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <strong className="text-sm">{row.deviceId ? deviceDisplayName(row.deviceId, deviceNames) : "装置番号なし"}</strong>
-                  {row.ts && Number.isFinite(ts) ? (
-                    <time className="text-xs font-medium" dateTime={new Date(ts).toISOString()}>
-                      {format(ts, ts % 1000 ? "yyyy/MM/dd HH:mm:ss.SSS" : "yyyy/MM/dd HH:mm:ss")}
-                    </time>
-                  ) : <span className="text-xs">{row.ts ? "日時を解釈できません" : "日時なし"}</span>}
-                </div>
-                <p className="mt-1 text-xs text-slate-600">
-                  前の記録から：{interval === null ? "—" : elapsed(interval)}
-                </p>
-                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
-                  {COLUMNS.filter(({ field }) => Number.isFinite(row[field])).map(({ field, label }) => (
-                    <div key={field} className="min-w-0">
-                      <dt className="text-xs text-slate-600">{label}</dt>
-                      <dd className="truncate text-base font-semibold">{row[field]}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </article>
-            ))}
+          <div
+            role="region"
+            aria-label="測定記録一覧"
+            tabIndex={0}
+            className="mt-3 max-h-[50vh] overflow-y-auto md:hidden"
+            data-testid="measurement-cards"
+          >
+            <p className="sticky top-0 z-10 bg-white py-1 text-xs font-medium text-slate-600">
+              測定記録 {firstVisibleIndex}〜{lastVisibleIndex}件 / {entries.length}件
+            </p>
+            <div className="space-y-2">
+              {visible.map(({ row, index, ts, interval }) => (
+                <article key={index} aria-label={`測定記録 ${index + 1}`} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <strong className="text-sm">{row.deviceId ? deviceDisplayName(row.deviceId, deviceNames) : "装置番号なし"}</strong>
+                    {row.ts && Number.isFinite(ts) ? (
+                      <time className="text-xs font-medium" dateTime={new Date(ts).toISOString()}>
+                        {format(ts, ts % 1000 ? "yyyy/MM/dd HH:mm:ss.SSS" : "yyyy/MM/dd HH:mm:ss")}
+                      </time>
+                    ) : <span className="text-xs">{row.ts ? "日時を解釈できません" : "日時なし"}</span>}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">
+                    前の記録から：{interval === null ? "—" : elapsed(interval)}
+                  </p>
+                  <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+                    {COLUMNS.filter(({ field }) => Number.isFinite(row[field])).map(({ field, label }) => (
+                      <div key={field} className="min-w-0">
+                        <dt className="text-xs text-slate-600">{label}</dt>
+                        <dd className="truncate text-base font-semibold">{row[field]}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </article>
+              ))}
+            </div>
           </div>
           <div className="mt-3 hidden max-h-96 overflow-auto md:block" role="region" aria-label="測定値の表" tabIndex={0}>
             <table className="w-full border-collapse text-left text-xs">
