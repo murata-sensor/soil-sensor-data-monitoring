@@ -5,7 +5,7 @@ import { ChartValueReadout } from "../components/ChartValueReadout";
 
 afterEach(cleanup);
 
-it("shows large series values against one selected time and closes on request", () => {
+it("shows compact series values and the nearest measurement times against one selected time", () => {
   const onClose = vi.fn();
   const view = render(<ChartValueReadout
     datasets={[
@@ -14,13 +14,30 @@ it("shows large series values against one selected time and closes on request", 
     ]}
     timestamp={1_000}
     onClose={onClose}
+    chartTitle="VWC"
+    isActive
   />);
 
-  expect(view.getByRole("region", { name: "グラフの選択時刻の測定値" }))
-    .toHaveTextContent(format(new Date(1_000), "yyyy/MM/dd HH:mm:ss"));
+  expect(view.getByRole("region", { name: "VWCの選択時刻の測定値" }))
+    .toHaveTextContent(format(new Date(1_000), "yyyy/MM/dd HH:mm"));
   expect(view.getByText("22.5")).toBeInTheDocument();
   expect(view.getByText("18")).toBeInTheDocument();
-  expect(view.getByText(`測定 ${format(new Date(1_500), "MM/dd HH:mm:ss")}`)).toBeInTheDocument();
-  fireEvent.click(view.getByRole("button", { name: "閉じる" }));
+  expect(view.getByText(`測定 ${format(new Date(1_500), "MM/dd HH:mm")}`)).toBeInTheDocument();
+  fireEvent.click(view.getByRole("button", { name: "選択解除" }));
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("shows synchronized values in unselected charts without duplicating live controls", () => {
+  const view = render(<ChartValueReadout
+    datasets={[
+      { label: "Sensor A", borderColor: "#123456", data: [{ x: 1_000, y: 22.5 }] },
+    ]}
+    timestamp={1_000}
+    onClose={vi.fn()}
+    chartTitle="Bulk EC"
+    isActive={false}
+  />);
+
+  expect(view.getByRole("region", { name: "Bulk ECの選択時刻の測定値" })).toHaveTextContent("22.5");
+  expect(view.queryByRole("button", { name: "選択解除" })).not.toBeInTheDocument();
 });

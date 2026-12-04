@@ -165,7 +165,7 @@ describe("dashboard loading without redundant source reads", () => {
     const screen = view();
     await settled();
 
-    expect(screen.getByText(/タップすると全グラフの時刻をそろえて比較できます。線の切れ目は3時間を超える記録間隔です/))
+    expect(screen.getByText(/タップすると全グラフの時刻をそろえ、各グラフに近い測定値を表示します。線の切れ目は3時間を超える記録間隔です/))
       .toBeInTheDocument();
   });
 

@@ -603,6 +603,15 @@ function ChartPanel({
           <span className="ml-1 font-normal opacity-70">[{deviceDisplayName(panel.deviceFilter[0], deviceNames)}]</span>
         )}
       </h4>
+      {selectedTimestamp !== null && (
+        <ChartValueReadout
+          datasets={datasets}
+          timestamp={selectedTimestamp}
+          chartTitle={panel.title}
+          isActive={selection?.chartId === chartId}
+          onClose={() => clearSelection(chartId)}
+        />
+      )}
       <div className="relative flex-1 min-h-0">
         {datasets.length === 0 && (
           <div className="flex h-full items-center justify-center text-sm opacity-80">このグラフのデータがありません</div>
@@ -680,13 +689,6 @@ function ChartPanel({
             },
           }}
         />}
-        {selectedTimestamp !== null && selection?.chartId === chartId && (
-          <ChartValueReadout
-            datasets={datasets}
-            timestamp={selectedTimestamp}
-            onClose={() => clearSelection(chartId)}
-          />
-        )}
       </div>
     </div>
   );
