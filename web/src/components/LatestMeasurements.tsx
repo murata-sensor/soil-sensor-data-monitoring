@@ -167,7 +167,7 @@ export function LatestMeasurements({
       </div>
       <details
         ref={mobileDetailsRef}
-        className="group border-t border-slate-200 md:hidden"
+        className="group md:hidden"
       >
         <summary
           className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2"
