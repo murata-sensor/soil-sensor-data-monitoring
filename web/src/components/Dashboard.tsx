@@ -1223,16 +1223,8 @@ export default function Dashboard() {
                 focusedDeviceId={focusedDeviceId}
                 onFocusChange={setFocusedDeviceId}
               >
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {selected?.schemaType === "m5stack" && (
-                      <nav aria-label="画面内リンク" className="flex flex-wrap gap-1 text-xs">
-                        <a className="inline-flex min-h-11 items-center rounded border bg-white px-3 py-2 text-sm text-sky-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700" href="#dashboard-charts">グラフへ</a>
-                        <a className="inline-flex min-h-11 items-center rounded border bg-white px-3 py-2 text-sm text-sky-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700" href="#measurement-info-section">測定項目・記録表へ</a>
-                      </nav>
-                    )}
-                  </div>
-                  {!isViewMode && (
+                {!isViewMode && (
+                  <div className="mb-2 flex justify-end">
                     <AddPanelToolbar
                       onAddText={handleAddTextPanel}
                       onAddChart={handleAddChartPanel}
@@ -1241,8 +1233,8 @@ export default function Dashboard() {
                         : visiblePanels.length + (settings?.userTextPanels ?? []).length}
                       cols={customLayout?.cols ?? 12}
                     />
-                  )}
-                </div>
+                  </div>
+                )}
                 {deviceFilteredRows.length > 0 && (
                   <p className="mb-2 text-xs text-slate-600">
                     タップすると全グラフの時刻をそろえ、各グラフに近い測定値を表示します。線の切れ目は
