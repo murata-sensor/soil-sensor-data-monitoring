@@ -147,7 +147,7 @@ export function LatestMeasurements({
             type="button"
             aria-controls={detailsContentId}
             aria-expanded={mobileDetailsOpen}
-            className="basis-full shrink-0 font-medium text-amber-950 underline underline-offset-2 sm:basis-auto"
+            className="basis-full min-h-11 shrink-0 py-2 font-medium text-amber-950 underline underline-offset-2 sm:basis-auto"
             onClick={() => {
               if (mobileDetailsRef.current) mobileDetailsRef.current.open = true;
               setMobileDetailsOpen(true);

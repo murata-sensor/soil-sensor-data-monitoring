@@ -130,10 +130,12 @@ describe("dashboard loading without redundant source reads", () => {
     expect(screen.getByRole("region", { name: "データの更新状況" })
       .querySelector("time")).toHaveAttribute("datetime", "2020-01-02T03:04:05.000Z");
     const info = screen.getByText("測定項目・記録表");
+    expect(info).toHaveClass("min-h-11");
     expect(info.closest("details")).not.toHaveAttribute("open");
     fireEvent.click(info);
     expect(info.closest("details")).toHaveAttribute("open");
     const help = screen.getByText("測定項目の説明");
+    expect(help).toHaveClass("min-h-11");
     expect(help.closest("details")).not.toHaveAttribute("open");
     fireEvent.click(help);
     expect(help.closest("details")).toHaveAttribute("open");
@@ -162,6 +164,7 @@ describe("dashboard loading without redundant source reads", () => {
       { x: 6, y: 4, w: 6 },
       { x: 0, y: 8, w: 6 },
     ]);
+    expect(screen.getByRole("link", { name: "ページ上部へ戻る" })).toHaveClass("min-h-11");
     expect(JSON.parse(localStorage.getItem(`soil-sensor-settings-${email}`)!)).not.toHaveProperty("layoutsBySource");
   });
 
@@ -255,8 +258,11 @@ describe("dashboard loading without redundant source reads", () => {
 
     const dashboardFilter = screen.getByRole("combobox", { name: "センサー：" });
     fireEvent.change(dashboardFilter, { target: { value: "id:device-b" } });
-    fireEvent.click(screen.getByText("測定項目・記録表"));
-    fireEvent.click(screen.getByText("測定値を表で確認"));
+    const info = screen.getByText("測定項目・記録表");
+    fireEvent.click(info);
+    const tableToggle = screen.getByText("測定値を表で確認");
+    expect(tableToggle).toHaveClass("min-h-11");
+    fireEvent.click(tableToggle);
     expect(await screen.findByRole("combobox", { name: "装置：" })).toHaveValue("id:device-b");
     const cards = screen.getByTestId("measurement-cards");
     expect(cards).toHaveTextContent("42");

@@ -1,7 +1,7 @@
 export function MeasurementHelp() {
   return (
     <details className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-sm">
-      <summary className="cursor-pointer font-semibold">測定項目の説明</summary>
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold">測定項目の説明</summary>
       <dl className="mt-3 space-y-2">
         <div>
           <dt className="font-semibold">VWC（体積含水率、%）</dt>

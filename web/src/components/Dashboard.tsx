@@ -1105,7 +1105,7 @@ export default function Dashboard() {
               <>
                 <LatestMeasurements rows={visibleMeasurementRows} deviceNames={deviceNames} metrics={measurementMetrics} />
                 <details id="measurement-info-section" className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-sm">
-                  <summary className="cursor-pointer font-semibold">測定項目・記録表</summary>
+                  <summary className="min-h-11 cursor-pointer py-3 font-semibold">測定項目・記録表</summary>
                   <div className="mt-3 space-y-3">
                     <MeasurementHelp />
                     <MeasurementTable
@@ -1227,7 +1227,7 @@ export default function Dashboard() {
               )}
             </div>
             <div className="mt-3 text-right text-xs">
-              <a className="text-sky-800 underline" href="#dashboard-top">ページ上部へ戻る</a>
+              <a className="inline-flex min-h-11 items-center py-2 text-sm text-sky-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700" href="#dashboard-top">ページ上部へ戻る</a>
             </div>
           </>
         )}

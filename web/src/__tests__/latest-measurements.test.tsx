@@ -72,6 +72,7 @@ it("calls out records older than seven days without claiming a connection failur
   const details = view.getByText(/1台・最新/).closest("details")!;
   expect(details).not.toHaveAttribute("open");
   const detailsButton = view.getByRole("button", { name: "機器ごとの記録を見る" });
+  expect(detailsButton).toHaveClass("min-h-11");
   fireEvent.click(detailsButton);
   expect(details).toHaveAttribute("open");
   expect(detailsButton).toHaveAttribute("aria-expanded", "true");

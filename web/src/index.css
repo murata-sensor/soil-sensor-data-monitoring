@@ -47,8 +47,11 @@ body {
 
 /* Improve touch targets on mobile */
 @media (max-width: 480px) {
-  select, button, input {
+  select, input {
     min-height: 36px;
+  }
+  button {
+    min-height: 44px;
   }
   .react-grid-item {
     touch-action: auto;

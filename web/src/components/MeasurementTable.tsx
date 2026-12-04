@@ -44,7 +44,7 @@ export function MeasurementTable({
   return (
     <details className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-sm"
       onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer font-semibold">測定値を表で確認</summary>
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold">測定値を表で確認</summary>
       {open && (
         <MeasurementTableContent
           rows={rows}
@@ -185,7 +185,7 @@ function MeasurementTableContent({
               disabled={currentPage === lastPage} onClick={() => setPage(currentPage + 1)}>次へ</button>
           </div>
           <div className="mt-3 text-right text-xs">
-            <a className="text-sky-800 underline" href="#dashboard-top">ページ上部へ戻る</a>
+            <a className="inline-flex min-h-11 items-center py-2 text-sm text-sky-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700" href="#dashboard-top">ページ上部へ戻る</a>
           </div>
         </>
       )}

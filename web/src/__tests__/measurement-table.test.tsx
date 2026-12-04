@@ -73,6 +73,7 @@ it("renders compact record cards and reports shared sensor filter changes", asyn
   const cards = await view.findByTestId("measurement-cards");
   expect(cards).toHaveTextContent("Greenhouse");
   expect(cards).toHaveTextContent("42");
+  expect(view.getByRole("link", { name: "ページ上部へ戻る" })).toHaveClass("min-h-11");
   fireEvent.change(view.getByRole("combobox", { name: "装置：" }), { target: { value: "id:b" } });
   expect(onDeviceFilterChange).toHaveBeenCalledWith("id:b");
 
