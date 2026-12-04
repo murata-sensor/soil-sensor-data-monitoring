@@ -19,11 +19,12 @@ it("shows compact series values and the nearest measurement times against one se
   />);
 
   expect(view.getByRole("region", { name: "VWCの選択時刻の測定値" }))
-    .toHaveTextContent(format(new Date(1_000), "yyyy/MM/dd HH:mm"));
+    .toHaveTextContent(format(new Date(1_000), "MM/dd HH:mm"));
+  expect(view.getByRole("region", { name: "VWCの選択時刻の測定値" })).toHaveClass("absolute");
   expect(view.getByText("22.5")).toBeInTheDocument();
   expect(view.getByText("18")).toBeInTheDocument();
-  expect(view.getByText(`測定 ${format(new Date(1_500), "MM/dd HH:mm")}`)).toBeInTheDocument();
-  fireEvent.click(view.getByRole("button", { name: "選択解除" }));
+  expect(view.getByText(`測定 ${format(new Date(1_500), "HH:mm")}`)).toBeInTheDocument();
+  fireEvent.click(view.getByRole("button", { name: "解除" }));
   expect(onClose).toHaveBeenCalledOnce();
 });
 
@@ -39,5 +40,7 @@ it("shows synchronized values in unselected charts without duplicating live cont
   />);
 
   expect(view.getByRole("region", { name: "Bulk ECの選択時刻の測定値" })).toHaveTextContent("22.5");
-  expect(view.queryByRole("button", { name: "選択解除" })).not.toBeInTheDocument();
+  expect(view.getByRole("region", { name: "Bulk ECの選択時刻の測定値" }))
+    .not.toHaveTextContent(/選択 [0-9]{2}\/[0-9]{2}/);
+  expect(view.queryByRole("button", { name: "解除" })).not.toBeInTheDocument();
 });

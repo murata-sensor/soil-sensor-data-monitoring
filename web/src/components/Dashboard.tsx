@@ -1554,15 +1554,6 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, devic
       <h3 className={`text-sm font-semibold mb-1 ${readOnly ? "" : "panel-drag-handle cursor-move"} select-none`}>
         {readOnly ? "" : "⠿ "}{panel.title}
       </h3>
-      {selectedTimestamp !== null && (
-        <ChartValueReadout
-          datasets={datasets}
-          timestamp={selectedTimestamp}
-          chartTitle={panel.title}
-          isActive={selection?.chartId === chartId}
-          onClose={() => clearSelection(chartId)}
-        />
-      )}
       <div className="relative flex-1 min-h-0">
         {datasets.length === 0 && (
           <div className="flex h-full items-center justify-center text-sm opacity-80">このグラフのデータがありません</div>
@@ -1633,6 +1624,15 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, devic
             },
           }}
         />}
+        {selectedTimestamp !== null && (
+          <ChartValueReadout
+            datasets={datasets}
+            timestamp={selectedTimestamp}
+            chartTitle={panel.title}
+            isActive={selection?.chartId === chartId}
+            onClose={() => clearSelection(chartId)}
+          />
+        )}
       </div>
     </section>
   );
