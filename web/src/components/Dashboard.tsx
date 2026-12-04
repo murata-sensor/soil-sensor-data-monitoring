@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Line } from "react-chartjs-2";
 import {
   CategoryScale, Chart as ChartJS, Filler, Legend, LinearScale, LineElement,
@@ -117,6 +117,12 @@ export default function Dashboard() {
   const [viewMode, setViewMode] = useState<"edit" | "view">("edit");
   const [selectedDeviceFilter, setSelectedDeviceFilter] = useState("all");
   const [selectedCropSeasonId, setSelectedCropSeasonId] = useState("all");
+  const [mobileHeaderOpen, setMobileHeaderOpen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      && window.matchMedia("(max-width: 639px)").matches,
+  );
+  const mobileControlsId = useId();
   const registryRequest = useRef(0);
   const registryRetry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isViewMode = viewMode === "view";
@@ -127,6 +133,14 @@ export default function Dashboard() {
     setSettingsState(next);
     saveSettings(user.email, next);
   }, [user, settings]);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mediaQuery = window.matchMedia("(max-width: 639px)");
+    const updateViewport = () => setIsMobileViewport(mediaQuery.matches);
+    mediaQuery.addEventListener("change", updateViewport);
+    return () => mediaQuery.removeEventListener("change", updateViewport);
+  }, []);
 
   useEffect(() => setSelectedDeviceFilter("all"), [selectedSourceId]);
   useEffect(() => setSelectedCropSeasonId("all"), [selectedSourceId]);
@@ -787,12 +801,10 @@ export default function Dashboard() {
     <div className={`min-h-screen ${isViewMode ? "view-mode" : ""}`} style={{ background: settings?.bgColor || theme.bg, color: theme.text }}>
       <header id="dashboard-top" className={`dashboard-header px-4 sm:px-6 py-3 sm:py-4 border-b ${isViewMode ? "print:hidden" : ""}`}
         style={{ background: theme.surface }}>
-        <div className="grid grid-cols-1 items-center gap-3 xl:grid-cols-[1fr_auto_1fr] xl:gap-2">
-          {/* 左: タイトル */}
+        <div className="flex flex-col gap-3 xl:grid xl:grid-cols-[auto_1fr] xl:items-center xl:gap-6">
           <div className="text-base sm:text-lg font-semibold">Soil Sensor Monitor</div>
-          {/* 中央: データソース・表示期間・CSV */}
-          <div className="flex min-w-0 items-center gap-2 flex-wrap justify-start xl:justify-center">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center xl:justify-end">
+            <div className="flex min-w-0 items-center gap-2">
               <label htmlFor="dashboard-source" className="text-slate-600 shrink-0 text-xs sm:text-sm">データソース：</label>
               <select
                 id="dashboard-source"
@@ -815,6 +827,25 @@ export default function Dashboard() {
                 ))}
               </select>
             </div>
+            <button
+              type="button"
+              aria-expanded={mobileHeaderOpen}
+              aria-controls={mobileControlsId}
+              onClick={() => setMobileHeaderOpen((open) => !open)}
+              className="inline-flex min-h-11 w-full items-center justify-between rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 sm:hidden"
+            >
+              <span>表示条件・操作</span>
+              <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"
+                className={`h-4 w-4 text-slate-500 transition-transform ${mobileHeaderOpen ? "rotate-180" : ""}`}>
+                <path d="m5 7.5 5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <div
+              id={mobileControlsId}
+              hidden={isMobileViewport && !mobileHeaderOpen}
+              className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-center xl:justify-end"
+            >
+              <div className="flex min-w-0 flex-wrap items-center justify-start gap-2 xl:justify-end">
             {selected?.schemaType === "remote-ftp" && (
               <div className="flex items-center gap-1 min-w-0">
                 <label htmlFor="dashboard-sheet" className="text-slate-600 shrink-0 text-xs sm:text-sm">シート：</label>
@@ -999,9 +1030,8 @@ export default function Dashboard() {
                 CSV
               </button>
             </div>
-          </div>
-          {/* 右: モード切替・設定・管理・ログアウト */}
-          <div className="flex flex-wrap gap-2 items-center justify-start xl:justify-end">
+              </div>
+              <div className="flex flex-wrap items-center justify-start gap-2 xl:justify-end">
             <button
               onClick={() => setViewMode(viewMode === "edit" ? "view" : "edit")}
               className={`px-2 sm:px-3 py-1 rounded text-xs sm:text-sm ${
@@ -1030,6 +1060,8 @@ export default function Dashboard() {
             >
               ログアウト
             </button>
+              </div>
+            </div>
           </div>
         </div>
       </header>

@@ -66,10 +66,34 @@ afterEach(() => {
   useApp.getState().setUser(null);
   localStorage.clear();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
 describe("dashboard loading without redundant source reads", () => {
+  it("keeps the source visible and collapses mobile controls without saving state", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const { view } = fixture();
+    const screen = view();
+    await settled();
+
+    expect(screen.getByRole("combobox", { name: "データソース：" })).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "表示条件・操作" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("combobox", { name: "表示期間：" })).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("combobox", { name: "表示期間：" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ログアウト" })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(`soil-sensor-settings-${email}`)!))
+      .toEqual({ dateRange: { type: "all" } });
+  });
+
   it("shows M5Stack latest times from loaded data even outside the selected period", async () => {
     const { view, registry, data } = fixture();
     registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
