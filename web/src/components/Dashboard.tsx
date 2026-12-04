@@ -1174,8 +1174,8 @@ export default function Dashboard() {
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 {selected?.schemaType === "m5stack" && (
                   <nav aria-label="画面内リンク" className="flex flex-wrap gap-1 text-xs">
-                    <a className="rounded border bg-white px-2 py-1 text-sky-800 underline" href="#dashboard-charts">グラフへ</a>
-                    <a className="rounded border bg-white px-2 py-1 text-sky-800 underline" href="#measurement-info-section">測定項目・記録表へ</a>
+                    <a className="inline-flex min-h-11 items-center rounded border bg-white px-3 py-2 text-sm text-sky-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700" href="#dashboard-charts">グラフへ</a>
+                    <a className="inline-flex min-h-11 items-center rounded border bg-white px-3 py-2 text-sm text-sky-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700" href="#measurement-info-section">測定項目・記録表へ</a>
                   </nav>
                 )}
                 {!isViewMode && (

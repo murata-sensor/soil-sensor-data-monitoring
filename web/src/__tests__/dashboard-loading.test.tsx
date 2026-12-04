@@ -261,10 +261,11 @@ describe("dashboard loading without redundant source reads", () => {
     const cards = screen.getByTestId("measurement-cards");
     expect(cards).toHaveTextContent("42");
     expect(within(cards).queryByText("12", { exact: true })).not.toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "画面内リンク" })
-      .querySelector('a[href="#dashboard-charts"]')).toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "画面内リンク" })
-      .querySelector('a[href="#measurement-info-section"]')).toBeInTheDocument();
+    const jumpNavigation = screen.getByRole("navigation", { name: "画面内リンク" });
+    const chartLink = jumpNavigation.querySelector('a[href="#dashboard-charts"]');
+    const tableLink = jumpNavigation.querySelector('a[href="#measurement-info-section"]');
+    expect(chartLink).toHaveClass("inline-flex", "items-center", "min-h-11");
+    expect(tableLink).toHaveClass("inline-flex", "items-center", "min-h-11");
   });
 
   it("filters any source with auto crop seasons by estimated season", async () => {
