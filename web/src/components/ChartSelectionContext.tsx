@@ -15,14 +15,17 @@ interface ChartTimeRange {
 interface ChartSelectionContextValue {
   selection: ChartSelection | null;
   timeRange: ChartTimeRange | null;
+  focusedDeviceId: string | null;
   selectTimestamp: (chartId: string, timestamp: number) => void;
   clearSelection: (chartId?: string) => void;
+  setFocusedDeviceId: (deviceId: string | null) => void;
 }
 
 const ChartSelectionContext = createContext<ChartSelectionContextValue | null>(null);
 
 export function ChartSelectionProvider({ rows, children }: { rows: NormalizedRow[]; children: ReactNode }) {
   const [selection, setSelection] = useState<ChartSelection | null>(null);
+  const [focusedDeviceId, setFocusedDeviceId] = useState<string | null>(null);
   const timeRange = useMemo(() => {
     let min = Infinity;
     let max = -Infinity;
@@ -36,7 +39,10 @@ export function ChartSelectionProvider({ rows, children }: { rows: NormalizedRow
     return Number.isFinite(min) && min < max ? { min, max } : null;
   }, [rows]);
 
-  useEffect(() => setSelection(null), [rows]);
+  useEffect(() => {
+    setSelection(null);
+    setFocusedDeviceId(null);
+  }, [rows]);
 
   const selectTimestamp = useCallback((chartId: string, timestamp: number) => {
     if (Number.isFinite(timestamp)) setSelection({ chartId, timestamp });
@@ -45,8 +51,8 @@ export function ChartSelectionProvider({ rows, children }: { rows: NormalizedRow
     setSelection((current) => !chartId || current?.chartId === chartId ? null : current);
   }, []);
   const value = useMemo(() => ({
-    selection, timeRange, selectTimestamp, clearSelection,
-  }), [selection, timeRange, selectTimestamp, clearSelection]);
+    selection, timeRange, focusedDeviceId, selectTimestamp, clearSelection, setFocusedDeviceId,
+  }), [selection, timeRange, focusedDeviceId, selectTimestamp, clearSelection]);
 
   return <ChartSelectionContext.Provider value={value}>{children}</ChartSelectionContext.Provider>;
 }

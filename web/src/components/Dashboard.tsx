@@ -36,7 +36,9 @@ import { MeasurementHelp } from "./MeasurementHelp";
 import { MeasurementTable } from "./MeasurementTable";
 import { ChartValueReadout } from "./ChartValueReadout";
 import { ChartSelectionProvider, useChartSelection } from "./ChartSelectionContext";
+import { DeviceFocusControl } from "./DeviceFocusControl";
 import { CropSeasonSettingsDialog } from "./CropSeasonSettingsDialog";
+import { applyDeviceFocus } from "../chartFocus";
 import { findClosestChartTimestamp, MAX_CONNECTED_GAP_MS } from "../chartReadout";
 import { getCropSeasons } from "../cropSeasons";
 import { DEFAULT_CROP_SEASON_SETTINGS } from "../cropSeasonSettings";
@@ -445,6 +447,10 @@ export default function Dashboard() {
       ? visibleRows
       : visibleRows.filter((row) => (row.deviceId ?? "") === effectiveDeviceFilter.slice(3)),
     [visibleRows, effectiveDeviceFilter],
+  );
+  const chartDeviceIds = useMemo(
+    () => [...new Set(deviceFilteredRows.map((row) => row.deviceId).filter((id): id is string => Boolean(id)))].sort(),
+    [deviceFilteredRows],
   );
   const deviceFilteredEvents = useMemo(
     () => effectiveDeviceFilter === "all"
@@ -1228,6 +1234,7 @@ export default function Dashboard() {
                 </p>
               )}
               <ChartSelectionProvider rows={deviceFilteredRows}>
+                <DeviceFocusControl deviceIds={chartDeviceIds} deviceNames={deviceNames} />
                 {customLayout ? (
                   <CustomLayoutDashboard
                     key={`custom-layout-${selectedSourceId ?? "none"}-${activeYear}-${customLayoutResetKey}`}
@@ -1495,7 +1502,11 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, devic
     [panel, rows, colors, deviceColors, deviceNames],
   );
   const chartId = useId();
-  const { selection, timeRange, selectTimestamp, clearSelection } = useChartSelection();
+  const { selection, timeRange, focusedDeviceId, selectTimestamp, clearSelection } = useChartSelection();
+  const chartDatasets = useMemo(
+    () => applyDeviceFocus(datasets, focusedDeviceId),
+    [datasets, focusedDeviceId],
+  );
   const selectedTimestamp = selection?.timestamp ?? null;
   useEffect(() => {
     clearSelection(chartId);
@@ -1559,7 +1570,7 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, devic
           <div className="flex h-full items-center justify-center text-sm opacity-80">このグラフのデータがありません</div>
         )}
         {datasets.length > 0 && <Line
-          data={{ datasets }}
+          data={{ datasets: chartDatasets }}
           options={{
             responsive: true, maintainAspectRatio: false,
             parsing: false, animation: false,
@@ -1699,7 +1710,12 @@ function buildDatasets(
     }];
   }
 
-  const groups = new Map<string, { color: string; label: string; data: { x: number; y: number }[] }>();
+  const groups = new Map<string, {
+    color: string;
+    label: string;
+    deviceId?: string;
+    data: { x: number; y: number }[];
+  }>();
   let i = 0;
   for (const r of rows) {
     const v = (r as Record<string, unknown>)[panel.metric];
@@ -1709,13 +1725,19 @@ function buildDatasets(
     const key = r.deviceId || "(default)";
     if (!groups.has(key)) {
       const color = getOwnValue(deviceColors, key) || colors[i % colors.length];
-      groups.set(key, { color, label: deviceDisplayName(key, deviceNames), data: [] });
+      groups.set(key, {
+        color,
+        label: deviceDisplayName(key, deviceNames),
+        deviceId: r.deviceId || undefined,
+        data: [],
+      });
       i++;
     }
     groups.get(key)!.data.push({ x, y: v });
   }
   return Array.from(groups.values()).map((g) => ({
     label: g.label,
+    deviceId: g.deviceId,
     borderColor: g.color,
     backgroundColor: g.color + "20",
     data: g.data.sort((a, b) => a.x - b.x),
@@ -1731,7 +1753,12 @@ function buildMultiMetricDatasets(
   deviceNames?: Record<string, string>,
 ) {
   // Group by device × metric so legend shows device serial numbers
-  const groups = new Map<string, { color: string; label: string; data: { x: number; y: number }[] }>();
+  const groups = new Map<string, {
+    color: string;
+    label: string;
+    deviceId?: string;
+    data: { x: number; y: number }[];
+  }>();
   let colorIdx = 0;
   for (const r of rows) {
     if (!r.ts) continue;
@@ -1746,7 +1773,7 @@ function buildMultiMetricDatasets(
         const metricLabel = METRIC_LABELS[metric] || metric;
         const label = `${deviceDisplayName(deviceId, deviceNames)} - ${metricLabel}`;
         const color = getOwnValue(deviceColors, deviceId) || colors[colorIdx % colors.length];
-        groups.set(key, { color, label, data: [] });
+        groups.set(key, { color, label, deviceId: r.deviceId || undefined, data: [] });
         colorIdx++;
       }
       groups.get(key)!.data.push({ x, y: v });
@@ -1754,6 +1781,7 @@ function buildMultiMetricDatasets(
   }
   return Array.from(groups.values()).map((g) => ({
     label: g.label,
+    deviceId: g.deviceId,
     borderColor: g.color,
     backgroundColor: g.color + "20",
     data: g.data.sort((a, b) => a.x - b.x),

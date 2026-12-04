@@ -24,6 +24,7 @@ import { resolveDeviceFilter, resolveGaugeRanges } from "../layoutConfig";
 import { BatteryGauge } from "./BatteryGauge";
 import { ChartValueReadout } from "./ChartValueReadout";
 import { useChartSelection } from "./ChartSelectionContext";
+import { applyDeviceFocus } from "../chartFocus";
 import { findClosestChartTimestamp, MAX_CONNECTED_GAP_MS } from "../chartReadout";
 import { deviceDisplayName, getOwnValue, parseTs, type PanelSettings, type DeviceColorMap } from "../settings";
 
@@ -525,7 +526,11 @@ function ChartPanel({
     [resolved, rows, deviceColors, deviceNames],
   );
   const chartId = useId();
-  const { selection, timeRange, selectTimestamp, clearSelection } = useChartSelection();
+  const { selection, timeRange, focusedDeviceId, selectTimestamp, clearSelection } = useChartSelection();
+  const chartDatasets = useMemo(
+    () => applyDeviceFocus(datasets, focusedDeviceId),
+    [datasets, focusedDeviceId],
+  );
   const selectedTimestamp = selection?.timestamp ?? null;
   useEffect(() => {
     clearSelection(chartId);
@@ -608,7 +613,7 @@ function ChartPanel({
           <div className="flex h-full items-center justify-center text-sm opacity-80">このグラフのデータがありません</div>
         )}
         {datasets.length > 0 && <Line
-          data={{ datasets }}
+          data={{ datasets: chartDatasets }}
           options={{
             responsive: true,
             maintainAspectRatio: false,
@@ -718,7 +723,12 @@ function buildChartDatasets(
 
   const groupBy = panel.groupBy ?? "deviceId";
   const singleSeries = SINGLE_SERIES_METRICS.has(panel.metric);
-  const groups = new Map<string, { color: string; label: string; data: { x: number; y: number }[] }>();
+  const groups = new Map<string, {
+    color: string;
+    label: string;
+    deviceId?: string;
+    data: { x: number; y: number }[];
+  }>();
   let colorIdx = 0;
   const fallbackSingleColor = panel.groupColors
     ? Object.values(panel.groupColors)[0]
@@ -758,7 +768,16 @@ function buildChartDatasets(
       // Determine label
       const label = singleSeries ? panel.title : (getOwnValue(panel.groupLabels, key)
         ?? (groupBy === "deviceId" ? deviceDisplayName(key, deviceNames) : key));
-      groups.set(key, { color, label, data: [] });
+      groups.set(key, {
+        color,
+        label,
+        deviceId: groupBy === "deviceId"
+          ? r.deviceId
+          : singleSeries && panel.deviceFilter?.length === 1
+            ? panel.deviceFilter[0]
+            : undefined,
+        data: [],
+      });
       colorIdx++;
     }
     groups.get(key)!.data.push({ x, y: v });
