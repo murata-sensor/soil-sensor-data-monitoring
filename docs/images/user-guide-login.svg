@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="600" viewBox="0 0 780 600" role="img" aria-labelledby="title desc">
+  <title id="title">Googleログイン画面の例</title>
+  <desc id="desc">Soil Sensor Monitorにログインする画面。Googleでログインするボタンと端末にログイン状態を保存するチェックボックスがあります。</desc>
+  <rect width="780" height="600" rx="24" fill="#f1f5f9"/>
+  <rect x="176" y="58" width="428" height="484" rx="18" fill="#fff" stroke="#dbe3ec" stroke-width="2"/>
+  <circle cx="390" cy="142" r="36" fill="#e0f2fe"/>
+  <path d="M376 146c0-15 11-27 26-27 8 0 14 3 19 9l-8 8c-3-4-7-6-12-6-9 0-16 7-16 16s7 16 16 16c7 0 11-3 13-9h-14v-11h26c1 3 1 5 1 8 0 19-12 32-31 32-16 0-30-13-30-36z" fill="#2563eb"/>
+  <text x="390" y="224" text-anchor="middle" font-family="sans-serif" font-size="26" font-weight="700" fill="#0f172a">Soil Sensor Monitor</text>
+  <text x="390" y="260" text-anchor="middle" font-family="sans-serif" font-size="17" fill="#475569">実証実験の測定データを確認できます</text>
+  <rect x="244" y="305" width="292" height="58" rx="9" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="390" y="341" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="600" fill="#334155">Googleでログイン</text>
+  <rect x="255" y="391" width="20" height="20" rx="3" fill="#fff" stroke="#94a3b8" stroke-width="2"/>
+  <text x="286" y="407" font-family="sans-serif" font-size="15" fill="#334155">この端末にログイン状態を保存する</text>
+  <text x="390" y="467" text-anchor="middle" font-family="sans-serif" font-size="15" fill="#64748b">案内された Google アカウントを使用してください</text>
+  <text x="390" y="506" text-anchor="middle" font-family="sans-serif" font-size="16" fill="#0369a1" text-decoration="underline">利用者マニュアル (PDF)</text>
+</svg>

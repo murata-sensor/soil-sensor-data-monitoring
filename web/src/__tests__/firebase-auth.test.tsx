@@ -92,6 +92,7 @@ async function gate(strict = false) {
 describe("Firebase login persistence and renewal", () => {
   it.each([false, true])("uses session-only storage unless remember-device is checked (%s)", async (remember) => {
     const view = await gate();
+    expect(view.getByRole("link", { name: "利用者マニュアル (PDF)" })).toHaveAttribute("target", "_blank");
     const checkbox = view.getByRole("checkbox", { name: "この端末にログイン状態を保存する" });
     expect(checkbox).not.toBeChecked();
     if (remember) fireEvent.click(checkbox);

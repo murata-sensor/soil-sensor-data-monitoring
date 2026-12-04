@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="660" viewBox="0 0 780 660" role="img" aria-labelledby="title desc">
+  <title id="title">測定値の表の例</title>
+  <desc id="desc">折りたたみ欄を開いたときの測定値。期間内の記録が新しい順に表示されています。</desc>
+  <rect width="780" height="660" rx="24" fill="#f1f5f9"/>
+  <rect x="34" y="34" width="712" height="592" rx="14" fill="#fff" stroke="#dbe3ec" stroke-width="2"/>
+  <text x="64" y="82" font-family="sans-serif" font-size="22" font-weight="700" fill="#334155">⌄　測定値を表で確認</text>
+  <text x="64" y="122" font-family="sans-serif" font-size="14" fill="#64748b">選択中の表示期間の取り込み済みデータです。日時は端末のタイムゾーンで表示します。</text>
+  <text x="64" y="148" font-family="sans-serif" font-size="14" fill="#64748b">新しい記録から順に表示されます。</text>
+  <text x="64" y="196" font-family="sans-serif" font-size="15" font-weight="600" fill="#334155">装置：</text>
+  <rect x="125" y="170" width="248" height="42" rx="5" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="142" y="197" font-family="sans-serif" font-size="15" fill="#334155">すべて　　　　　　　　　⌄</text>
+  <rect x="60" y="236" width="660" height="46" fill="#f1f5f9"/>
+  <text x="76" y="265" font-family="sans-serif" font-size="14" font-weight="700" fill="#334155">日時</text>
+  <text x="312" y="265" font-family="sans-serif" font-size="14" font-weight="700" fill="#334155">装置</text>
+  <text x="475" y="265" font-family="sans-serif" font-size="14" font-weight="700" fill="#334155">土壌水分</text>
+  <text x="618" y="265" font-family="sans-serif" font-size="14" font-weight="700" fill="#334155">温度</text>
+  <g font-family="sans-serif" font-size="14" fill="#334155">
+    <rect x="60" y="282" width="660" height="60" fill="#fff" stroke="#e2e8f0"/>
+    <text x="76" y="318">6/16 10:00</text><text x="312" y="318">センサー1</text><text x="492" y="318">24.8%</text><text x="620" y="318">18.2°C</text>
+    <rect x="60" y="342" width="660" height="60" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="76" y="378">6/16 09:00</text><text x="312" y="378">センサー1</text><text x="492" y="378">24.5%</text><text x="620" y="378">18.0°C</text>
+    <rect x="60" y="402" width="660" height="60" fill="#fff" stroke="#e2e8f0"/>
+    <text x="76" y="438">6/16 08:00</text><text x="312" y="438">センサー1</text><text x="492" y="438">24.2%</text><text x="620" y="438">17.8°C</text>
+    <rect x="60" y="462" width="660" height="60" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="76" y="498">6/16 07:00</text><text x="312" y="498">センサー1</text><text x="492" y="498">24.1%</text><text x="620" y="498">17.6°C</text>
+  </g>
+  <text x="390" y="566" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#64748b">‹　前へ　　　　　1 / 4　　　　　次へ　›</text>
+  <text x="390" y="603" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#64748b">数値・日時・名称はすべて説明用の架空データです</text>
+</svg>

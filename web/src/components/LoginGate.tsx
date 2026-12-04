@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { isFirebaseAuthEnabled, renderSignInButton, restoreSession, getAccessToken, getValidIdToken, signOut, syncSessionFromStorage, SIGN_IN_REQUIRED_EVENT, SESSION_CHANGED_EVENT, AUTH_STORAGE_FAILED_EVENT } from "../auth/google";
 import FirebaseLoginGate from "./FirebaseLoginGate";
+import { UserManualLink } from "./UserManualLink";
 import { useApp } from "../store";
 
 export default function LoginGate({ children }: { children: React.ReactNode }) {
@@ -89,6 +90,7 @@ function LegacyLoginGate({ children }: { children: React.ReactNode }) {
             : expired && <p role="alert" className="text-sm text-rose-700">ログインの有効期限が切れました。もう一度ログインしてください。</p>}
         <p className="text-sm text-slate-600">Google アカウントでサインインしてください。</p>
         <div ref={btnRef} className="flex justify-center" />
+        <div><UserManualLink /></div>
       </div>
     </div>
   );

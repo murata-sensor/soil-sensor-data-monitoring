@@ -73,7 +73,7 @@ afterEach(() => {
 });
 
 describe("dashboard loading without redundant source reads", () => {
-  it("keeps the source visible and collapses mobile controls without saving state", async () => {
+  it("shows source selection when multiple sources are allowed and collapses mobile controls", async () => {
     vi.stubGlobal("matchMedia", () => ({
       matches: true,
       addEventListener: vi.fn(),
@@ -95,6 +95,21 @@ describe("dashboard loading without redundant source reads", () => {
     expect(screen.getByRole("button", { name: "ログアウト" })).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(`soil-sensor-settings-${email}`)!))
       .toEqual({ dateRange: { type: "all" } });
+  });
+
+  it("hides source selection and automatically uses the only allowed source", async () => {
+    const { view, registry, data } = fixture();
+    registry.acl = [{
+      email,
+      sourceId: registry.sources[0].sourceId,
+      permission: "read",
+    }];
+    const screen = view();
+    await settled();
+
+    expect(screen.queryByRole("combobox", { name: "データソース：" })).not.toBeInTheDocument();
+    expect(useApp.getState().selectedSourceId).toBe(registry.sources[0].sourceId);
+    expect(data.mock.calls[0][0].sourceId).toBe(registry.sources[0].sourceId);
   });
 
   it("summarizes the active mobile substrate, date range, and sensor filter", async () => {
@@ -138,6 +153,8 @@ describe("dashboard loading without redundant source reads", () => {
     const screen = view();
     await settled();
 
+    expect(screen.getByRole("link", { name: "利用者マニュアル (PDF)" })
+      .getAttribute("href")).toMatch(/docs\/07_user_guide\.pdf$/);
     expect(screen.container.firstElementChild).toHaveClass("view-mode");
     expect(screen.getByRole("button", { name: "編集モード" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "設定" })).not.toBeInTheDocument();

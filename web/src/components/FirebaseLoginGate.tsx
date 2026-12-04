@@ -3,6 +3,7 @@ import {
   FIREBASE_AUTH_ERROR_EVENT, firebaseErrorMessage, signInFirebase, subscribeFirebaseSession,
 } from "../auth/firebase";
 import { SIGN_IN_REQUIRED_EVENT } from "../auth/google";
+import { UserManualLink } from "./UserManualLink";
 import { useApp } from "../store";
 
 export default function FirebaseLoginGate({ children }: { children: React.ReactNode }) {
@@ -78,6 +79,7 @@ export default function FirebaseLoginGate({ children }: { children: React.ReactN
           className="px-4 py-2 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-50">
           {busy ? "ログイン中…" : "Googleでログイン"}
         </button>
+        <div><UserManualLink /></div>
       </div>
     </div>
   );

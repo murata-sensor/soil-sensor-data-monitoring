@@ -37,6 +37,7 @@ import { MeasurementTable } from "./MeasurementTable";
 import { ChartValueReadout } from "./ChartValueReadout";
 import { ChartSelectionProvider, useChartSelection } from "./ChartSelectionContext";
 import { SensorDisplaySelect } from "./SensorDisplaySelect";
+import { UserManualLink } from "./UserManualLink";
 import { CropSeasonSettingsDialog } from "./CropSeasonSettingsDialog";
 import { applyDeviceFocus } from "../chartFocus";
 import { findClosestChartTimestamp, MAX_CONNECTED_GAP_MS } from "../chartReadout";
@@ -844,30 +845,32 @@ export default function Dashboard() {
         <div className="flex flex-col gap-3 xl:grid xl:grid-cols-[auto_1fr] xl:items-center xl:gap-6">
           <div className="text-base sm:text-lg font-semibold">Soil Sensor Monitor</div>
           <div className="flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center xl:justify-end">
-            <div className="flex min-w-0 items-center gap-2">
-              <label htmlFor="dashboard-source" className="text-slate-600 shrink-0 text-xs sm:text-sm">データソース：</label>
-              <select
-                id="dashboard-source"
-                value={selectedSourceId || ""}
-                onChange={(e) => {
-                  setRows(null);
-                  setSelectedDeviceFilter("all");
-                  setFocusedDeviceId(null);
-                  setSelectedCropSeasonId("all");
-                  const newId = e.target.value || null;
-                  setSelectedSource(newId);
-                  updateSettings({ selectedSourceId: newId });
-                }}
-                className="border rounded px-2 py-1 bg-white text-xs sm:text-sm min-w-0 sm:min-w-[14rem]"
-              >
-                {allowed.length === 0 && <option value="">(アクセス可能なソースなし)</option>}
-                {allowed.map((s) => (
-                  <option key={s.sourceId} value={s.sourceId}>
-                    {s.displayName} [{s.schemaType}]
-                  </option>
-                ))}
-              </select>
-            </div>
+            {allowed.length !== 1 && (
+              <div className="flex min-w-0 items-center gap-2">
+                <label htmlFor="dashboard-source" className="text-slate-600 shrink-0 text-xs sm:text-sm">データソース：</label>
+                <select
+                  id="dashboard-source"
+                  value={selectedSourceId || ""}
+                  onChange={(e) => {
+                    setRows(null);
+                    setSelectedDeviceFilter("all");
+                    setFocusedDeviceId(null);
+                    setSelectedCropSeasonId("all");
+                    const newId = e.target.value || null;
+                    setSelectedSource(newId);
+                    updateSettings({ selectedSourceId: newId });
+                  }}
+                  className="border rounded px-2 py-1 bg-white text-xs sm:text-sm min-w-0 sm:min-w-[14rem]"
+                >
+                  {allowed.length === 0 && <option value="">(アクセス可能なソースなし)</option>}
+                  {allowed.map((s) => (
+                    <option key={s.sourceId} value={s.sourceId}>
+                      {s.displayName} [{s.schemaType}]
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <button
               type="button"
               aria-expanded={mobileHeaderOpen}
@@ -1279,8 +1282,9 @@ export default function Dashboard() {
                 )}
               </ChartSelectionProvider>
             </div>
-            <div className="mt-3 text-right text-xs">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
               <a className="inline-flex min-h-11 items-center py-2 text-sm text-sky-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700" href="#dashboard-top">ページ上部へ戻る</a>
+              <UserManualLink />
             </div>
           </>
         )}

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="620" viewBox="0 0 780 620" role="img" aria-labelledby="title desc">
+  <title id="title">グラフの例</title>
+  <desc id="desc">架空の2つのセンサーの土壌水分推移と、同じ時刻における測定値の吹き出しです。</desc>
+  <rect width="780" height="620" rx="24" fill="#f1f5f9"/>
+  <rect x="36" y="30" width="708" height="560" rx="14" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="66" y="77" font-family="sans-serif" font-size="23" font-weight="700" fill="#1e293b">土壌水分 (%)</text>
+  <text x="66" y="108" font-family="sans-serif" font-size="15" fill="#64748b">グラフ上をタップすると、各グラフの時刻がそろいます</text>
+  <rect x="435" y="124" width="270" height="76" rx="8" fill="#fff" stroke="#94a3b8" stroke-width="2"/>
+  <circle cx="457" cy="151" r="5" fill="#0284c7"/>
+  <text x="472" y="156" font-family="sans-serif" font-size="14" fill="#334155">圃場A / センサー1　24.8%</text>
+  <circle cx="457" cy="178" r="5" fill="#f97316"/>
+  <text x="472" y="183" font-family="sans-serif" font-size="14" fill="#334155">圃場A / センサー2　22.1%</text>
+  <path d="M104 242H700M104 310H700M104 378H700M104 446H700M104 514H700" stroke="#e2e8f0" stroke-width="2"/>
+  <path d="M104 224V520M203 224V520M302 224V520M401 224V520M500 224V520M599 224V520M698 224V520" stroke="#f1f5f9"/>
+  <text x="58" y="247" font-family="sans-serif" font-size="13" fill="#64748b">40</text>
+  <text x="58" y="315" font-family="sans-serif" font-size="13" fill="#64748b">30</text>
+  <text x="58" y="383" font-family="sans-serif" font-size="13" fill="#64748b">20</text>
+  <text x="58" y="451" font-family="sans-serif" font-size="13" fill="#64748b">10</text>
+  <polyline points="110,433 170,405 230,420 290,365 350,381 410,340 470,350 530,312 590,330 650,286 694,298" fill="none" stroke="#0284c7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="110,476 170,465 230,448 290,457 350,424 410,438 470,399 530,411 590,382 650,394 694,365" fill="none" stroke="#f97316" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="410" y1="224" x2="410" y2="520" stroke="#334155" stroke-width="2" stroke-dasharray="6 6"/>
+  <circle cx="410" cy="340" r="7" fill="#0284c7" stroke="#fff" stroke-width="3"/>
+  <circle cx="410" cy="438" r="7" fill="#f97316" stroke="#fff" stroke-width="3"/>
+  <text x="104" y="550" font-family="sans-serif" font-size="14" fill="#64748b">6/10</text>
+  <text x="670" y="550" font-family="sans-serif" font-size="14" fill="#64748b">6/16</text>
+  <text x="390" y="578" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#64748b">線の切れ目は記録がない期間です</text>
+</svg>
