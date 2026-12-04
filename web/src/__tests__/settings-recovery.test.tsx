@@ -44,6 +44,7 @@ async function expectUsableDashboard(view: ReturnType<typeof fixture>) {
   expect(view.getByText("Soil Sensor Monitor")).toBeInTheDocument();
   expect(view.getByRole("option", { name: "24時間" })).toHaveProperty("selected", true);
   expect(view.container.firstElementChild).toHaveStyle({ background: "#123456" });
+  fireEvent.click(view.getByRole("button", { name: "編集モード" }));
   fireEvent.click(view.getByRole("button", { name: "設定" }));
   expect(view.getByRole("dialog", { name: "ダッシュボード設定" })).toBeInTheDocument();
 }

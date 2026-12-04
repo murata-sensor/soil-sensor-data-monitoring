@@ -114,7 +114,7 @@ export default function Dashboard() {
   const [showCropSeasonSettings, setShowCropSeasonSettings] = useState(false);
   const [sheetNames, setSheetNames] = useState<string[]>([]);
   const [customLayoutResetKey, setCustomLayoutResetKey] = useState(0);
-  const [viewMode, setViewMode] = useState<"edit" | "view">("edit");
+  const [viewMode, setViewMode] = useState<"edit" | "view">("view");
   const [selectedDeviceFilter, setSelectedDeviceFilter] = useState("all");
   const [selectedCropSeasonId, setSelectedCropSeasonId] = useState("all");
   const [mobileHeaderOpen, setMobileHeaderOpen] = useState(false);

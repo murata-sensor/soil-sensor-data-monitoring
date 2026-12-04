@@ -77,6 +77,8 @@ async function expectUsableDashboard(view: Awaited<ReturnType<typeof dashboard>>
   expect(view.queryByRole("alert")).not.toBeInTheDocument();
   expect(view.getByRole("option", { name: "全期間" })).toHaveProperty("selected", true);
   expect(view.container.querySelector(".min-h-screen")).toHaveStyle({ background: "#123456" });
+  const editButton = view.queryByRole("button", { name: "編集モード" });
+  if (editButton) fireEvent.click(editButton);
   fireEvent.click(view.getByRole("button", { name: "設定" }));
   expect(view.getByRole("heading", { name: "ダッシュボード設定" })).toBeInTheDocument();
 }
@@ -95,6 +97,7 @@ afterEach(() => {
 describe("dashboard recovery from damaged Registry JSON", () => {
   it("falls back to the default theme when the Registry theme panels are null", async () => {
     const { view, useApp } = await dashboard({ ...DEFAULT_THEME, panels: null });
+    fireEvent.click(view.getByRole("button", { name: "編集モード" }));
     await waitFor(() => expect(view.getByRole("heading", { level: 3, name: "⠿ VWC (体積含水率 %)" })).toBeInTheDocument());
     expect(useApp.getState().theme).toEqual(DEFAULT_THEME);
     await expectUsableDashboard(view);
@@ -106,6 +109,7 @@ describe("dashboard recovery from damaged Registry JSON", () => {
       panels: [{ id: "synthetic-chart", title: "Valid Registry chart", metric: "vwc_pct", ...position }],
     };
     const { view, useApp } = await dashboard(theme, [{ sourceId }]);
+    fireEvent.click(view.getByRole("button", { name: "編集モード" }));
     await waitFor(() => expect(view.getByRole("heading", { level: 3, name: "⠿ Valid Registry chart" })).toBeInTheDocument());
     expect(useApp.getState().theme).toEqual(theme);
     await expectUsableDashboard(view);

@@ -96,6 +96,27 @@ describe("dashboard loading without redundant source reads", () => {
       .toEqual({ dateRange: { type: "all" } });
   });
 
+  it("starts in view mode and only exposes editing controls after an explicit switch", async () => {
+    const { view } = fixture();
+    const screen = view();
+    await settled();
+
+    expect(screen.container.firstElementChild).toHaveClass("view-mode");
+    expect(screen.getByRole("button", { name: "編集モード" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "設定" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "編集モード" }));
+    expect(screen.container.firstElementChild).not.toHaveClass("view-mode");
+    expect(screen.getByRole("button", { name: "表示モード" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "設定" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "表示モード" }));
+    expect(screen.getByRole("button", { name: "編集モード" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "設定" })).not.toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(`soil-sensor-settings-${email}`)!))
+      .toEqual({ dateRange: { type: "all" } });
+  });
+
   it("shows M5Stack latest times from loaded data even outside the selected period", async () => {
     const { view, registry, data } = fixture();
     registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };

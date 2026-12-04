@@ -65,6 +65,8 @@ async function dashboard(
   vi.spyOn(api, "loadSourceEvents").mockResolvedValue({ events: [], replacements: [] });
   useApp.getState().setUser({ email, idToken: "synthetic-token" });
   const view = render(<Dashboard />);
+  await waitFor(() => expect(view.getByRole("button", { name: "編集モード" })).toBeInTheDocument());
+  fireEvent.click(view.getByRole("button", { name: "編集モード" }));
   await waitFor(() => expect(view.getByRole("heading", { level: 3, name: `⠿ ${panels[0].title}` })).toBeInTheDocument());
   return view;
 }

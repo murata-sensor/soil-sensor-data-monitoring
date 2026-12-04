@@ -49,6 +49,7 @@ it("saves names by source, shows the device number, and discards cancelled edits
   useApp.getState().setUser({ email, idToken: "synthetic-token" });
   const view = render(<Dashboard />);
   await view.findByRole("region", { name: "データの更新状況" });
+  fireEvent.click(view.getByRole("button", { name: "編集モード" }));
   fireEvent.click(view.getByRole("button", { name: "設定" }));
   fireEvent.change(view.getByRole("textbox", { name: "device の表示名" }), { target: { value: "  Greenhouse  " } });
   fireEvent.click(view.getByRole("button", { name: "キャンセル" }));
@@ -102,6 +103,7 @@ it("persists hidden sensors and removes them from dashboard views without deleti
   useApp.getState().setUser({ email, idToken: "synthetic-token" });
   const view = render(<Dashboard />);
   await view.findByRole("region", { name: "データの更新状況" });
+  fireEvent.click(view.getByRole("button", { name: "編集モード" }));
   expect(view.getAllByTestId("chart")[0]).toHaveTextContent("active");
   expect(view.getAllByTestId("chart")[0]).toHaveTextContent("retired");
 
