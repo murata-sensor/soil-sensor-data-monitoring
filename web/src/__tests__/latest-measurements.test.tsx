@@ -83,6 +83,25 @@ it("calls out records older than seven days without claiming a connection failur
   expect(notices.every((notice) => notice.closest("li")?.textContent?.includes("old-device"))).toBe(true);
 });
 
+it("temporarily dismisses the stale notice and restores it after records recover", () => {
+  const now = Date.now();
+  const staleRows = [
+    { deviceId: "old-device", ts: new Date(now - 8 * 86400000).toISOString(), vwc_pct: 12 },
+  ];
+  const recentRows = [
+    { deviceId: "old-device", ts: new Date(now - 6 * 86400000).toISOString(), vwc_pct: 20 },
+  ];
+  const view = render(<LatestMeasurements rows={staleRows} />);
+
+  fireEvent.click(view.getByRole("button", { name: "通知を一時的に閉じる" }));
+  expect(view.queryByRole("status")).not.toBeInTheDocument();
+  expect(view.getByText(/1台・最新/)).toBeInTheDocument();
+
+  view.rerender(<LatestMeasurements rows={recentRows} />);
+  view.rerender(<LatestMeasurements rows={staleRows} />);
+  expect(view.getByRole("status")).toHaveTextContent("1台の最終測定から7日以上経過しています");
+});
+
 it("marks only the devices whose latest record is older than seven days", () => {
   const now = Date.now();
   const view = render(<LatestMeasurements rows={[
