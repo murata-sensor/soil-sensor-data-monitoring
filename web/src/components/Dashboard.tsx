@@ -36,7 +36,7 @@ import { MeasurementHelp } from "./MeasurementHelp";
 import { MeasurementTable } from "./MeasurementTable";
 import { ChartValueReadout } from "./ChartValueReadout";
 import { ChartSelectionProvider, useChartSelection } from "./ChartSelectionContext";
-import { DeviceFocusControl } from "./DeviceFocusControl";
+import { SensorDisplaySelect } from "./SensorDisplaySelect";
 import { CropSeasonSettingsDialog } from "./CropSeasonSettingsDialog";
 import { applyDeviceFocus } from "../chartFocus";
 import { findClosestChartTimestamp, MAX_CONNECTED_GAP_MS } from "../chartReadout";
@@ -118,6 +118,7 @@ export default function Dashboard() {
   const [customLayoutResetKey, setCustomLayoutResetKey] = useState(0);
   const [viewMode, setViewMode] = useState<"edit" | "view">("view");
   const [selectedDeviceFilter, setSelectedDeviceFilter] = useState("all");
+  const [focusedDeviceId, setFocusedDeviceId] = useState<string | null>(null);
   const [selectedCropSeasonId, setSelectedCropSeasonId] = useState("all");
   const [mobileHeaderOpen, setMobileHeaderOpen] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
@@ -452,6 +453,9 @@ export default function Dashboard() {
     () => [...new Set(deviceFilteredRows.map((row) => row.deviceId).filter((id): id is string => Boolean(id)))].sort(),
     [deviceFilteredRows],
   );
+  useEffect(() => {
+    if (focusedDeviceId && !chartDeviceIds.includes(focusedDeviceId)) setFocusedDeviceId(null);
+  }, [chartDeviceIds, focusedDeviceId]);
   const deviceFilteredEvents = useMemo(
     () => effectiveDeviceFilter === "all"
       ? displayEvents
@@ -821,10 +825,14 @@ export default function Dashboard() {
       ? "期間指定"
       : DATE_RANGE_OPTIONS.find((option) => option.value === settings.dateRange.type)?.label ?? "期間");
     if (deviceFilterOptions.length > 1) {
-      const deviceId = effectiveDeviceFilter === "all" ? "" : effectiveDeviceFilter.slice(3);
-      parts.push(effectiveDeviceFilter === "all"
-        ? "全センサー"
-        : deviceId ? deviceDisplayName(deviceId, deviceNames) : "装置番号なし");
+      if (focusedDeviceId) {
+        parts.push(`強調 ${deviceDisplayName(focusedDeviceId, deviceNames)}`);
+      } else {
+        const deviceId = effectiveDeviceFilter === "all" ? "" : effectiveDeviceFilter.slice(3);
+        parts.push(effectiveDeviceFilter === "all"
+          ? "全センサー"
+          : deviceId ? deviceDisplayName(deviceId, deviceNames) : "装置番号なし");
+      }
     }
     return parts.join("・");
   })();
@@ -844,6 +852,7 @@ export default function Dashboard() {
                 onChange={(e) => {
                   setRows(null);
                   setSelectedDeviceFilter("all");
+                  setFocusedDeviceId(null);
                   setSelectedCropSeasonId("all");
                   const newId = e.target.value || null;
                   setSelectedSource(newId);
@@ -1018,20 +1027,14 @@ export default function Dashboard() {
                     <span className="sm:hidden">機器：</span>
                     <span className="hidden sm:inline">センサー：</span>
                   </label>
-                  <select
-                    id="dashboard-device-filter"
-                    aria-label="センサー："
-                    value={effectiveDeviceFilter}
-                    onChange={(event) => setSelectedDeviceFilter(event.target.value)}
-                    className="w-20 min-w-0 max-w-40 rounded border bg-white px-1 py-1 text-xs sm:w-auto sm:px-2 sm:text-sm"
-                  >
-                    <option value="all">すべて</option>
-                    {deviceFilterOptions.map((deviceId) => (
-                      <option key={deviceId} value={`id:${deviceId}`}>
-                        {deviceId ? deviceDisplayName(deviceId, deviceNames) : "装置番号なし"}
-                      </option>
-                    ))}
-                  </select>
+                  <SensorDisplaySelect
+                    deviceIds={deviceFilterOptions}
+                    deviceNames={deviceNames}
+                    filterValue={effectiveDeviceFilter}
+                    focusedDeviceId={focusedDeviceId}
+                    onFilterChange={setSelectedDeviceFilter}
+                    onFocusChange={setFocusedDeviceId}
+                  />
                 </div>
               )}
               {settings?.dateRange.type === "custom" && (
@@ -1152,7 +1155,10 @@ export default function Dashboard() {
                       deviceNames={deviceNames}
                       deviceFilter={effectiveDeviceFilter}
                       availableDeviceIds={deviceFilterOptions}
-                      onDeviceFilterChange={setSelectedDeviceFilter}
+                      onDeviceFilterChange={(filter) => {
+                        setFocusedDeviceId(null);
+                        setSelectedDeviceFilter(filter);
+                      }}
                     />
                   </div>
                 </details>
@@ -1190,7 +1196,10 @@ export default function Dashboard() {
                 )}
                 {visibleRows.length > 0 && effectiveDeviceFilter !== "all" && (
                   <button type="button" className="mt-4 min-h-11 rounded-lg bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800"
-                    onClick={() => setSelectedDeviceFilter("all")}>
+                    onClick={() => {
+                      setFocusedDeviceId(null);
+                      setSelectedDeviceFilter("all");
+                    }}>
                     すべてのセンサーを表示
                   </button>
                 )}
@@ -1209,32 +1218,37 @@ export default function Dashboard() {
               </section>
             )}
             <div id="dashboard-charts">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                {selected?.schemaType === "m5stack" && (
-                  <nav aria-label="画面内リンク" className="flex flex-wrap gap-1 text-xs">
-                    <a className="inline-flex min-h-11 items-center rounded border bg-white px-3 py-2 text-sm text-sky-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700" href="#dashboard-charts">グラフへ</a>
-                    <a className="inline-flex min-h-11 items-center rounded border bg-white px-3 py-2 text-sm text-sky-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700" href="#measurement-info-section">測定項目・記録表へ</a>
-                  </nav>
+              <ChartSelectionProvider
+                rows={deviceFilteredRows}
+                focusedDeviceId={focusedDeviceId}
+                onFocusChange={setFocusedDeviceId}
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selected?.schemaType === "m5stack" && (
+                      <nav aria-label="画面内リンク" className="flex flex-wrap gap-1 text-xs">
+                        <a className="inline-flex min-h-11 items-center rounded border bg-white px-3 py-2 text-sm text-sky-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700" href="#dashboard-charts">グラフへ</a>
+                        <a className="inline-flex min-h-11 items-center rounded border bg-white px-3 py-2 text-sm text-sky-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700" href="#measurement-info-section">測定項目・記録表へ</a>
+                      </nav>
+                    )}
+                  </div>
+                  {!isViewMode && (
+                    <AddPanelToolbar
+                      onAddText={handleAddTextPanel}
+                      onAddChart={handleAddChartPanel}
+                      existingPanels={customLayout
+                        ? (visibleCustomLayout || customLayout).panels.length
+                        : visiblePanels.length + (settings?.userTextPanels ?? []).length}
+                      cols={customLayout?.cols ?? 12}
+                    />
+                  )}
+                </div>
+                {deviceFilteredRows.length > 0 && (
+                  <p className="mb-2 text-xs text-slate-600">
+                    タップすると全グラフの時刻をそろえ、各グラフに近い測定値を表示します。線の切れ目は
+                    {MAX_CONNECTED_GAP_MS / 3_600_000}時間を超える記録間隔です（0ではなく、記録なしを示します）。
+                  </p>
                 )}
-                {!isViewMode && (
-                  <AddPanelToolbar
-                    onAddText={handleAddTextPanel}
-                    onAddChart={handleAddChartPanel}
-                    existingPanels={customLayout
-                      ? (visibleCustomLayout || customLayout).panels.length
-                      : visiblePanels.length + (settings?.userTextPanels ?? []).length}
-                    cols={customLayout?.cols ?? 12}
-                  />
-                )}
-              </div>
-              {deviceFilteredRows.length > 0 && (
-                <p className="mb-2 text-xs text-slate-600">
-                  タップすると全グラフの時刻をそろえ、各グラフに近い測定値を表示します。線の切れ目は
-                  {MAX_CONNECTED_GAP_MS / 3_600_000}時間を超える記録間隔です（0ではなく、記録なしを示します）。
-                </p>
-              )}
-              <ChartSelectionProvider rows={deviceFilteredRows}>
-                <DeviceFocusControl deviceIds={chartDeviceIds} deviceNames={deviceNames} />
                 {customLayout ? (
                   <CustomLayoutDashboard
                     key={`custom-layout-${selectedSourceId ?? "none"}-${activeYear}-${customLayoutResetKey}`}

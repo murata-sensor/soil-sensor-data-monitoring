@@ -23,9 +23,21 @@ interface ChartSelectionContextValue {
 
 const ChartSelectionContext = createContext<ChartSelectionContextValue | null>(null);
 
-export function ChartSelectionProvider({ rows, children }: { rows: NormalizedRow[]; children: ReactNode }) {
+export function ChartSelectionProvider({
+  rows,
+  children,
+  focusedDeviceId: controlledFocusedDeviceId,
+  onFocusChange,
+}: {
+  rows: NormalizedRow[];
+  children: ReactNode;
+  focusedDeviceId?: string | null;
+  onFocusChange?: (deviceId: string | null) => void;
+}) {
   const [selection, setSelection] = useState<ChartSelection | null>(null);
-  const [focusedDeviceId, setFocusedDeviceId] = useState<string | null>(null);
+  const [internalFocusedDeviceId, setInternalFocusedDeviceId] = useState<string | null>(null);
+  const focusedDeviceId = onFocusChange ? controlledFocusedDeviceId ?? null : internalFocusedDeviceId;
+  const setFocusedDeviceId = onFocusChange ?? setInternalFocusedDeviceId;
   const timeRange = useMemo(() => {
     let min = Infinity;
     let max = -Infinity;
@@ -41,8 +53,8 @@ export function ChartSelectionProvider({ rows, children }: { rows: NormalizedRow
 
   useEffect(() => {
     setSelection(null);
-    setFocusedDeviceId(null);
-  }, [rows]);
+    if (!onFocusChange) setInternalFocusedDeviceId(null);
+  }, [rows, onFocusChange]);
 
   const selectTimestamp = useCallback((chartId: string, timestamp: number) => {
     if (Number.isFinite(timestamp)) setSelection({ chartId, timestamp });
