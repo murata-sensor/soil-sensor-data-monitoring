@@ -3,6 +3,8 @@ export interface ChartReadoutPoint {
   y: number;
 }
 
+export const MAX_CONNECTED_GAP_MS = 3 * 60 * 60 * 1000;
+
 export interface ChartReadoutDataset {
   label?: string;
   borderColor?: string;

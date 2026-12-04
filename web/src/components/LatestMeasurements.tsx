@@ -121,7 +121,11 @@ export function LatestMeasurements({
       }
     }
     return {
-      devices: [...latestByDevice.entries()].sort(([a], [b]) => a.localeCompare(b)),
+      devices: [...latestByDevice.entries()].sort(([aId, a], [bId, b]) => {
+        if (a.latest === null) return b.latest === null ? aId.localeCompare(bId) : 1;
+        if (b.latest === null) return -1;
+        return a.latest - b.latest || aId.localeCompare(bId);
+      }),
       availableMetrics: fields,
     };
   }, [rows, metrics]);
@@ -129,8 +133,15 @@ export function LatestMeasurements({
   const latestTimestamp = devices.reduce<number | null>((latest, [, device]) => (
     device.latest !== null && (latest === null || device.latest > latest) ? device.latest : latest
   ), null);
-  const longGapDeviceCount = devices.filter(([, device]) =>
-    device.latest !== null && now - device.latest >= LONGEST_EXPECTED_GAP_MS).length;
+  const staleTimestamps = devices.flatMap(([, device]) => (
+    device.latest !== null && now - device.latest >= LONGEST_EXPECTED_GAP_MS ? [device.latest] : []
+  ));
+  const longGapDeviceCount = staleTimestamps.length;
+  const oldestStaleTimestamp = staleTimestamps[0] ?? null;
+  const newestStaleTimestamp = staleTimestamps[staleTimestamps.length - 1] ?? null;
+  const staleTimeRange = oldestStaleTimestamp === newestStaleTimestamp
+    ? oldestStaleTimestamp === null ? "日時不明" : formatElapsed(oldestStaleTimestamp, now)
+    : `${formatElapsed(oldestStaleTimestamp!, now)}〜${formatElapsed(newestStaleTimestamp!, now)}`;
   const latestSummary = devices.length === 0
     ? "日時不明"
     : `${devices.length}台・最新 ${latestTimestamp === null ? "日時不明" : formatElapsed(latestTimestamp, now)}`;
@@ -146,7 +157,7 @@ export function LatestMeasurements({
       {longGapDeviceCount > 0 && !staleNoticeDismissed && (
         <div role="status" className="relative my-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 pr-12 text-sm text-amber-950">
           <span className="min-w-0 flex-1">
-            {longGapDeviceCount}台の最終測定から7日以上経過しています（最新は{latestTimestamp === null ? "日時不明" : formatElapsed(latestTimestamp, now)}）。測定間隔はデータソースによって異なります。
+            {longGapDeviceCount}台の最終測定から7日以上経過しています（該当機器の最終記録は{staleTimeRange}）。測定間隔はデータソースによって異なります。
           </span>
           <button
             type="button"

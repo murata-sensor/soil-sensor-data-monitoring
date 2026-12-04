@@ -5,7 +5,7 @@
  * using react-grid-layout for positioning. This supports per-source custom layouts
  * like the Kashimadai column-per-device style.
  */
-import { useCallback, useMemo, useState, useRef, useEffect } from "react";
+import { useCallback, useMemo, useState, useRef, useEffect, useId } from "react";
 import { Line } from "react-chartjs-2";
 import { ResponsiveGridLayout, useContainerWidth, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
@@ -23,11 +23,11 @@ import type {
 import { resolveDeviceFilter, resolveGaugeRanges } from "../layoutConfig";
 import { BatteryGauge } from "./BatteryGauge";
 import { ChartValueReadout } from "./ChartValueReadout";
-import { findClosestChartTimestamp } from "../chartReadout";
+import { useChartSelection } from "./ChartSelectionContext";
+import { findClosestChartTimestamp, MAX_CONNECTED_GAP_MS } from "../chartReadout";
 import { deviceDisplayName, getOwnValue, parseTs, type PanelSettings, type DeviceColorMap } from "../settings";
 
 const SINGLE_SERIES_METRICS = new Set(["battery_v", "air_temp_c", "precip_1h_mm", "sunshine_1h_h"]);
-const MAX_CONNECTED_GAP_MS = 3 * 60 * 60 * 1000;
 
 function getEventLabelYAdjust(): number {
   // Scriptable yAdjust anchored to chart height so label stays near top
@@ -524,8 +524,13 @@ function ChartPanel({
     () => buildChartDatasets(resolved, rows, deviceColors, deviceNames),
     [resolved, rows, deviceColors, deviceNames],
   );
-  const [selectedTimestamp, setSelectedTimestamp] = useState<number | null>(null);
-  useEffect(() => setSelectedTimestamp(null), [datasets]);
+  const chartId = useId();
+  const { selection, timeRange, selectTimestamp, clearSelection } = useChartSelection();
+  const selectedTimestamp = selection?.timestamp ?? null;
+  useEffect(() => {
+    clearSelection(chartId);
+    return () => clearSelection(chartId);
+  }, [chartId, datasets, clearSelection]);
 
   const annotations = useMemo(() => {
     if (panel.showEvents === false || panel.metric === "air_temp_c" || panel.metric === "precip_1h_mm" || panel.metric === "sunshine_1h_h") return {};
@@ -613,11 +618,14 @@ function ChartPanel({
               if (typeof event.x !== "number") return;
               const timestamp = chart.scales.x.getValueForPixel(event.x);
               if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
-              setSelectedTimestamp(findClosestChartTimestamp(datasets, timestamp));
+              const closestTimestamp = findClosestChartTimestamp(datasets, timestamp);
+              if (closestTimestamp !== null) selectTimestamp(chartId, closestTimestamp);
             },
             scales: {
               x: {
                 type: "time",
+                min: timeRange?.min,
+                max: timeRange?.max,
                 time: {
                   tooltipFormat: "yyyy-MM-dd HH:mm",
                   displayFormats: {
@@ -650,7 +658,21 @@ function ChartPanel({
                 labels: { color: textColor + "cc", boxWidth: 12, font: { size: 9 } },
               },
               tooltip: { mode: "nearest", intersect: false },
-              annotation: { annotations },
+              annotation: {
+                annotations: {
+                  ...annotations,
+                  ...(selectedTimestamp === null ? {} : {
+                    selectedTime: {
+                      type: "line" as const,
+                      xMin: selectedTimestamp,
+                      xMax: selectedTimestamp,
+                      borderColor: textColor,
+                      borderWidth: 1.5,
+                      borderDash: [4, 3],
+                    },
+                  }),
+                },
+              },
             },
             elements: {
               point: { radius: 0 },
@@ -658,11 +680,11 @@ function ChartPanel({
             },
           }}
         />}
-        {selectedTimestamp !== null && (
+        {selectedTimestamp !== null && selection?.chartId === chartId && (
           <ChartValueReadout
             datasets={datasets}
             timestamp={selectedTimestamp}
-            onClose={() => setSelectedTimestamp(null)}
+            onClose={() => clearSelection(chartId)}
           />
         )}
       </div>

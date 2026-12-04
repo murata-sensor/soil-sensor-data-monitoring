@@ -154,7 +154,7 @@ describe("dashboard loading without redundant source reads", () => {
       .toEqual({ dateRange: { type: "all" } });
   });
 
-  it("explains how to reveal chart values when measurements are available", async () => {
+  it("explains synchronized chart times and missing measurement intervals", async () => {
     const { view, registry, data } = fixture();
     registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
     data.mockImplementation(async (source) => ({
@@ -165,7 +165,7 @@ describe("dashboard loading without redundant source reads", () => {
     const screen = view();
     await settled();
 
-    expect(screen.getByText("グラフをタップすると、選択時刻に近い測定値を確認できます。"))
+    expect(screen.getByText(/タップすると全グラフの時刻をそろえて比較できます。線の切れ目は3時間を超える記録間隔です/))
       .toBeInTheDocument();
   });
 

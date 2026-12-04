@@ -35,8 +35,9 @@ import { LatestMeasurements } from "./LatestMeasurements";
 import { MeasurementHelp } from "./MeasurementHelp";
 import { MeasurementTable } from "./MeasurementTable";
 import { ChartValueReadout } from "./ChartValueReadout";
+import { ChartSelectionProvider, useChartSelection } from "./ChartSelectionContext";
 import { CropSeasonSettingsDialog } from "./CropSeasonSettingsDialog";
-import { findClosestChartTimestamp } from "../chartReadout";
+import { findClosestChartTimestamp, MAX_CONNECTED_GAP_MS } from "../chartReadout";
 import { getCropSeasons } from "../cropSeasons";
 import { DEFAULT_CROP_SEASON_SETTINGS } from "../cropSeasonSettings";
 import type { Metric } from "../types";
@@ -66,7 +67,6 @@ const LEGEND_ONLY_IF_MULTIPLE = new Set([
 const SHARED_METRICS = new Set([
   "air_temp_c", "precip_1h_mm", "sunshine_1h_h",
 ]);
-const MAX_CONNECTED_GAP_MS = 3 * 60 * 60 * 1000;
 
 function getEventLabelYAdjust(): number {
   // Scriptable yAdjust anchored to chart height so label stays near top
@@ -1223,45 +1223,48 @@ export default function Dashboard() {
               </div>
               {deviceFilteredRows.length > 0 && (
                 <p className="mb-2 text-xs text-slate-600">
-                  グラフをタップすると、選択時刻に近い測定値を確認できます。
+                  タップすると全グラフの時刻をそろえて比較できます。線の切れ目は
+                  {MAX_CONNECTED_GAP_MS / 3_600_000}時間を超える記録間隔です（0ではなく、記録なしを示します）。
                 </p>
               )}
-              {customLayout ? (
-                <CustomLayoutDashboard
-                  key={`custom-layout-${selectedSourceId ?? "none"}-${activeYear}-${customLayoutResetKey}`}
-                  layout={visibleCustomLayout || customLayout}
-                  rows={deviceFilteredRows}
-                  events={deviceFilteredEvents}
-                  panelSettings={settings?.panelSettings}
-                  deviceColors={settings?.deviceColors}
-                  deviceNames={deviceNames}
-                  showEventLabels={showEventLabels}
-                  bgColor={settings?.bgColor}
-                  chartBgColor={settings?.chartBgColor}
-                  textOverrides={settings?.textOverrides}
-                  onTextEdit={isViewMode ? undefined : handleTextEdit}
-                  onRemoveTextPanel={isViewMode ? undefined : handleRemoveUserPanel}
-                  readOnly={isViewMode}
-                />
-              ) : (
-                <GridContainer
-                  layout={currentLayout}
-                  panels={visiblePanels}
-                  filteredRows={deviceFilteredRows}
-                  visibleEvents={deviceFilteredEvents}
-                  colors={theme.chartColors}
-                  settings={settings}
-                  deviceNames={deviceNames}
-                  showEventLabels={showEventLabels}
-                  chartBgColor={settings?.chartBgColor}
-                  onLayoutChange={handleLayoutChange}
-                  userTextPanels={settings?.userTextPanels ?? []}
-                  textOverrides={settings?.textOverrides ?? {}}
-                  onTextEdit={isViewMode ? undefined : handleTextEdit}
-                  onRemoveUserPanel={isViewMode ? undefined : handleRemoveUserPanel}
-                  readOnly={isViewMode}
-                />
-              )}
+              <ChartSelectionProvider rows={deviceFilteredRows}>
+                {customLayout ? (
+                  <CustomLayoutDashboard
+                    key={`custom-layout-${selectedSourceId ?? "none"}-${activeYear}-${customLayoutResetKey}`}
+                    layout={visibleCustomLayout || customLayout}
+                    rows={deviceFilteredRows}
+                    events={deviceFilteredEvents}
+                    panelSettings={settings?.panelSettings}
+                    deviceColors={settings?.deviceColors}
+                    deviceNames={deviceNames}
+                    showEventLabels={showEventLabels}
+                    bgColor={settings?.bgColor}
+                    chartBgColor={settings?.chartBgColor}
+                    textOverrides={settings?.textOverrides}
+                    onTextEdit={isViewMode ? undefined : handleTextEdit}
+                    onRemoveTextPanel={isViewMode ? undefined : handleRemoveUserPanel}
+                    readOnly={isViewMode}
+                  />
+                ) : (
+                  <GridContainer
+                    layout={currentLayout}
+                    panels={visiblePanels}
+                    filteredRows={deviceFilteredRows}
+                    visibleEvents={deviceFilteredEvents}
+                    colors={theme.chartColors}
+                    settings={settings}
+                    deviceNames={deviceNames}
+                    showEventLabels={showEventLabels}
+                    chartBgColor={settings?.chartBgColor}
+                    onLayoutChange={handleLayoutChange}
+                    userTextPanels={settings?.userTextPanels ?? []}
+                    textOverrides={settings?.textOverrides ?? {}}
+                    onTextEdit={isViewMode ? undefined : handleTextEdit}
+                    onRemoveUserPanel={isViewMode ? undefined : handleRemoveUserPanel}
+                    readOnly={isViewMode}
+                  />
+                )}
+              </ChartSelectionProvider>
             </div>
             <div className="mt-3 text-right text-xs">
               <a className="inline-flex min-h-11 items-center py-2 text-sm text-sky-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700" href="#dashboard-top">ページ上部へ戻る</a>
@@ -1491,8 +1494,13 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, devic
     () => buildDatasets(panel, rows, colors, deviceColors, deviceNames),
     [panel, rows, colors, deviceColors, deviceNames],
   );
-  const [selectedTimestamp, setSelectedTimestamp] = useState<number | null>(null);
-  useEffect(() => setSelectedTimestamp(null), [datasets]);
+  const chartId = useId();
+  const { selection, timeRange, selectTimestamp, clearSelection } = useChartSelection();
+  const selectedTimestamp = selection?.timestamp ?? null;
+  useEffect(() => {
+    clearSelection(chartId);
+    return () => clearSelection(chartId);
+  }, [chartId, datasets, clearSelection]);
   const annotations = useMemo(() => {
     // Determine data time range from datasets to exclude out-of-range events
     let dataMin = Infinity;
@@ -1559,11 +1567,14 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, devic
               if (typeof event.x !== "number") return;
               const timestamp = chart.scales.x.getValueForPixel(event.x);
               if (typeof timestamp !== "number" || !Number.isFinite(timestamp)) return;
-              setSelectedTimestamp(findClosestChartTimestamp(datasets, timestamp));
+              const closestTimestamp = findClosestChartTimestamp(datasets, timestamp);
+              if (closestTimestamp !== null) selectTimestamp(chartId, closestTimestamp);
             },
             scales: {
               x: {
                 type: "time",
+                min: timeRange?.min,
+                max: timeRange?.max,
                 time: {
                   tooltipFormat: "yyyy-MM-dd HH:mm",
                   displayFormats: { minute: "yyyy/M/d HH:mm", hour: "yyyy/M/d HH:mm", day: "yyyy/M/d", week: "yyyy/M/d", month: "yyyy/M" },
@@ -1591,7 +1602,21 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, devic
                 } : undefined,
               },
               tooltip: { mode: "nearest", intersect: false },
-              annotation: { annotations: shouldShowEvents ? annotations : {} },
+              annotation: {
+                annotations: {
+                  ...(shouldShowEvents ? annotations : {}),
+                  ...(selectedTimestamp === null ? {} : {
+                    selectedTime: {
+                      type: "line" as const,
+                      xMin: selectedTimestamp,
+                      xMax: selectedTimestamp,
+                      borderColor: "#0f172a",
+                      borderWidth: 1.5,
+                      borderDash: [4, 3],
+                    },
+                  }),
+                },
+              },
             },
             elements: {
               point: { radius: showPoints ? 2 : 0 },
@@ -1599,11 +1624,11 @@ function Panel({ panel, rows, events, colors, panelSettings, deviceColors, devic
             },
           }}
         />}
-        {selectedTimestamp !== null && (
+        {selectedTimestamp !== null && selection?.chartId === chartId && (
           <ChartValueReadout
             datasets={datasets}
             timestamp={selectedTimestamp}
-            onClose={() => setSelectedTimestamp(null)}
+            onClose={() => clearSelection(chartId)}
           />
         )}
       </div>

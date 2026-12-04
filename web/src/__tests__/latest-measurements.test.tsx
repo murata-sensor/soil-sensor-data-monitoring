@@ -69,7 +69,7 @@ it("calls out records older than seven days without claiming a connection failur
   ]} />);
 
   expect(view.getByRole("status")).toHaveTextContent("1台の最終測定から7日以上経過しています");
-  expect(view.getByRole("status")).toHaveTextContent("最新は8日前");
+  expect(view.getByRole("status")).toHaveTextContent("該当機器の最終記録は8日前");
   expect(view.getByRole("status")).toHaveTextContent("測定間隔はデータソースによって異なります");
   const detailsSummary = view.getByText("機器ごとの記録を見る");
   const details = detailsSummary.closest("details")!;
@@ -119,6 +119,19 @@ it("marks only the devices whose latest record is older than seven days", () => 
   expect(notices.every((notice) => notice.closest("li")?.textContent?.includes("old-device"))).toBe(true);
   expect(view.getAllByText("recent-device").every((name) =>
     !name.closest("li")?.textContent?.includes("7日以上記録なし"))).toBe(true);
+});
+
+it("lists the oldest device first and reports the age range of stale devices", () => {
+  const now = Date.now();
+  const view = render(<LatestMeasurements rows={[
+    { deviceId: "recent-device", ts: new Date(now - 86400000).toISOString(), vwc_pct: 20 },
+    { deviceId: "stale-device", ts: new Date(now - 14 * 86400000).toISOString(), vwc_pct: 12 },
+    { deviceId: "also-stale", ts: new Date(now - 8 * 86400000).toISOString(), vwc_pct: 15 },
+  ]} />);
+
+  expect(view.getByRole("status")).toHaveTextContent("該当機器の最終記録は14日前〜8日前");
+  const list = view.container.querySelector<HTMLElement>('[data-testid="latest-device-list"]')!;
+  expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("stale-device");
 });
 
 it("does not show a stale notice when the newest record is within seven days", () => {
