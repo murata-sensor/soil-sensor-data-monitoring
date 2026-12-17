@@ -46,7 +46,7 @@ async function expectUsableDashboard(view: ReturnType<typeof fixture>) {
   expect(view.getByRole("option", { name: "24時間" })).toHaveProperty("selected", true);
   expect(view.container.firstElementChild).toHaveStyle({ background: "#123456" });
   fireEvent.click(view.getByRole("button", { name: "編集モード" }));
-  fireEvent.click(view.getByRole("button", { name: "設定" }));
+  fireEvent.click(view.getByRole("button", { name: "表示設定" }));
   expect(view.getByRole("dialog", { name: "ダッシュボード設定" })).toBeInTheDocument();
 }
 
@@ -94,7 +94,7 @@ describe("dashboard recovery from damaged stored settings", () => {
     fireEvent.click(view.getByRole("button", { name: "表示", pressed: false }));
     expect(view.getByRole("checkbox", { name: "events のラベルを表示" })).not.toBeChecked();
     fireEvent.click(view.getByRole("button", { name: "キャンセル" }));
-    fireEvent.click(view.getByRole("button", { name: "設定" }));
+    fireEvent.click(view.getByRole("button", { name: "表示設定" }));
     expect(view.getByRole("checkbox", { name: "events のラベルを表示" })).toBeChecked();
   });
 

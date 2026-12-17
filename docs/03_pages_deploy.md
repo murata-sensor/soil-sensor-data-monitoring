@@ -34,6 +34,25 @@ Firebase を使う場合は、この表に加えて [次節の Firebase 用変�
 > `VITE_BASE_PATH` を指定する場合は、実際の公開先のパスと一致させること。
 > 標準の `https://<owner>.github.io/<repo>/` なら、未設定でもワークフローが `/<repo>/` を補完する。
 
+### Web プッシュ（任意）
+
+個人向けバッテリー通知で Web プッシュを使う場合は、[Firebase の Web アプリと公開 VAPID 鍵](https://firebase.google.com/docs/cloud-messaging/web/get-started)を用意し、次の Variables を登録します。
+Google ログインが従来方式でも、認証方式を Firebase に切り替える必要はありません。公開先には HTTPS が必要です。
+
+| Name | 値 |
+|---|---|
+| `VITE_FIREBASE_API_KEY` | Firebase Web アプリの `apiKey` |
+| `VITE_FIREBASE_PROJECT_ID` | 同じアプリの `projectId` |
+| `VITE_FIREBASE_APP_ID` | 同じアプリの `appId` |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | 同じアプリの `messagingSenderId` |
+| `VITE_FIREBASE_VAPID_KEY` | Firebase コンソールの「Cloud Messaging → Web Push 証明書」の **公開鍵** |
+
+登録後は Pages を再ビルドし、[閲覧 Proxy 側の Web プッシュ設定](04_gas_setup.md#b-5-個人向けバッテリー通知を有効にする任意)も揃えてください。
+FCM の送信資格情報や VAPID の秘密鍵は `VITE_*` に設定しません。
+
+ローカルで試す場合は同じ値を `web/.env.local` に設定し、開発サーバーを再起動します。
+VS Code 内蔵ブラウザーで通知がブロックされる場合は、同じ `localhost` の URL を Chrome や Edge で開き、サイトの通知を許可してください。通知許可と端末登録はブラウザーごとに必要です。
+
 ### Firebase Authentication（任意）
 
 非商用の実証実験で Google ログインを維持しやすくするための追加設定。

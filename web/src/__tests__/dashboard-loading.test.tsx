@@ -3,6 +3,9 @@ import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-libra
 import type { ReactNode } from "react";
 import Dashboard from "../components/Dashboard";
 import * as api from "../api/sheets";
+import * as auth from "../auth/google";
+import * as browserPush from "../batteryPush";
+import * as pushState from "../batteryPushState";
 import { useApp } from "../store";
 import { DEFAULT_THEME, type CropSeasonSettings, type SourceRow } from "../types";
 import { format } from "date-fns";
@@ -157,18 +160,132 @@ describe("dashboard loading without redundant source reads", () => {
       .getAttribute("href")).toMatch(/docs\/07_user_guide\.pdf$/);
     expect(screen.container.firstElementChild).toHaveClass("view-mode");
     expect(screen.getByRole("button", { name: "編集モード" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "設定" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "表示設定" }));
+    const settings = screen.getByRole("dialog", { name: "ダッシュボード設定" });
+    expect(settings).toBeInTheDocument();
+    fireEvent.keyDown(settings, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "ダッシュボード設定" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "編集モード" }));
     expect(screen.container.firstElementChild).not.toHaveClass("view-mode");
     expect(screen.getByRole("button", { name: "表示モード" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "設定" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "表示設定" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "表示モード" }));
     expect(screen.getByRole("button", { name: "編集モード" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "設定" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "表示設定" })).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(`soil-sensor-settings-${email}`)!))
       .toEqual({ dateRange: { type: "all" } });
+  });
+
+  it("shows deployment guidance instead of requesting notification settings from an older proxy", async () => {
+    const { view } = fixture();
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const screen = view();
+    await settled();
+
+    fireEvent.click(screen.getByRole("button", { name: "通知設定" }));
+    const panel = within(screen.getByRole("region", { name: /^バッテリー通知設定/ }));
+    expect(panel.getByRole("status")).toHaveTextContent("接続先の閲覧 Proxy はバッテリー通知に対応していません");
+    expect(panel.queryByRole("button", { name: "再試行" })).not.toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("shows a mobile viewer the M5Stack warning without requiring push and can register this browser", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    const { view, registry } = fixture();
+    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    registry.batteryMonitoring = true;
+    vi.spyOn(auth, "getValidIdToken").mockResolvedValue("refreshed-token");
+    vi.spyOn(browserPush, "watchBatteryPush").mockResolvedValue(() => {});
+    vi.spyOn(browserPush, "canUseBatteryPush").mockReturnValue(true);
+    vi.spyOn(browserPush, "unsubscribeBatteryBrowser").mockResolvedValue();
+    vi.spyOn(pushState, "saveBatteryPushBinding").mockResolvedValue();
+    vi.spyOn(pushState, "clearBatteryPushBinding").mockResolvedValue(true);
+    vi.stubGlobal("Notification", { permission: "granted" });
+    const requestRegistration = vi.spyOn(browserPush, "requestBatteryPushRegistration")
+      .mockRejectedValueOnce(new Error("端末またはブラウザーの設定で通知を許可してください。"))
+      .mockResolvedValue("synthetic-installation");
+    const requests: Record<string, unknown>[] = [];
+    const reading = { deviceId: "m5-01", value: 4.83, measuredAt: "2026-01-02T00:00:00Z" };
+    let threshold: number | null = null;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, options: RequestInit) => {
+      const request = JSON.parse(String(options.body));
+      requests.push(request);
+      switch (request.action) {
+        case "batteryNotifications":
+          return new Response(JSON.stringify({
+            ok: true, unit: "V", suggestedThreshold: null, pushAvailable: true,
+            devices: [{ ...reading, subscription: null }],
+          }));
+        case "batteryWarnings":
+          return new Response(JSON.stringify({
+            ok: true, warnings: threshold !== null && reading.value < threshold
+              ? [{ ...reading, unit: "V", threshold }] : [],
+          }));
+        case "saveBatteryNotification":
+          threshold = Number(request.threshold);
+          return new Response(JSON.stringify({
+            ok: true, subscription: { unit: "V", threshold, lastSentAt: null, failed: false },
+          }));
+        case "registerBatteryPush":
+          return new Response(JSON.stringify({ ok: true, enabled: true }));
+        case "unregisterBatteryPush":
+          return new Response(JSON.stringify({ ok: true, enabled: false }));
+        case "testBatteryPush":
+          return new Response(JSON.stringify({ ok: true, sent: true }));
+        default:
+          throw new Error("Unexpected notification request");
+      }
+    }));
+
+    const screen = view();
+    await settled();
+    expect(screen.queryByRole("button", { name: "表示モード" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^表示条件・操作/ })).toHaveAttribute("aria-expanded", "false");
+    const notifications = screen.getByRole("button", { name: "通知設定" });
+    fireEvent.click(notifications);
+    const panel = within(screen.getByRole("region", { name: /^バッテリー通知設定/ }));
+    expect(await panel.findByRole("option", { name: "m5-01" })).toBeInTheDocument();
+    expect(panel.getByText(/4\.83 V/)).toBeInTheDocument();
+    fireEvent.change(panel.getByRole("spinbutton", { name: "通知しきい値 (V)" }), { target: { value: "5" } });
+    fireEvent.click(panel.getByRole("button", { name: "しきい値を保存" }));
+    expect(await panel.findByText("しきい値を保存しました。")).toBeInTheDocument();
+    const warning = await screen.findByRole("region", { name: "バッテリー警告" });
+    expect(warning).toHaveTextContent(/m5-01.*4\.83 V.*しきい値 5 V/);
+    expect(requestRegistration).not.toHaveBeenCalled();
+    expect(requests.find(({ action }) => action === "saveBatteryNotification")).toEqual({
+      action: "saveBatteryNotification", deviceId: "m5-01", threshold: 5, unit: "V",
+      sourceId: registry.sources[0].sourceId, idToken: "refreshed-token",
+    });
+    const enable = panel.getByRole("button", { name: "この端末にプッシュ通知を送る" });
+    fireEvent.click(enable);
+    expect(await panel.findByText("端末またはブラウザーの設定で通知を許可してください。")).toBeInTheDocument();
+    expect(requests.find(({ action }) => action === "registerBatteryPush")).toBeUndefined();
+    fireEvent.click(enable);
+    expect(await panel.findByText("この端末の Web プッシュ通知を有効にしました。")).toBeInTheDocument();
+    const registration = requests.find(({ action }) => action === "registerBatteryPush");
+    expect(registration).toEqual({
+      action: "registerBatteryPush", installationId: "synthetic-installation", browserId: expect.any(String),
+      sourceId: registry.sources[0].sourceId, idToken: "refreshed-token",
+    });
+    fireEvent.click(panel.getByRole("button", { name: "テスト通知を送る" }));
+    expect(await panel.findByText(/テスト通知を送信しました/)).toBeInTheDocument();
+    expect(requests.find(({ action }) => action === "testBatteryPush")).toEqual({
+      action: "testBatteryPush", browserId: registration?.browserId,
+      sourceId: registry.sources[0].sourceId, idToken: "refreshed-token",
+    });
+    fireEvent.click(panel.getByRole("button", { name: "この端末の通知を停止" }));
+    expect(await panel.findByText(/この端末の通知を停止しました/)).toBeInTheDocument();
+    expect(warning).toBeInTheDocument();
+    fireEvent.click(panel.getByRole("button", { name: "閉じる" }));
+    expect(notifications).toHaveFocus();
+    fireEvent.click(notifications);
+    expect(await screen.findAllByRole("region", { name: /^バッテリー通知設定/ })).toHaveLength(1);
+    expect(screen.getAllByRole("region", { name: "バッテリー警告" })).toHaveLength(1);
   });
 
   it("explains synchronized chart times and missing measurement intervals", async () => {

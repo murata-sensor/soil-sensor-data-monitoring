@@ -39,6 +39,8 @@ import { ChartSelectionProvider, useChartSelection } from "./ChartSelectionConte
 import { SensorDisplaySelect } from "./SensorDisplaySelect";
 import { UserManualLink } from "./UserManualLink";
 import { CropSeasonSettingsDialog } from "./CropSeasonSettingsDialog";
+import { BatteryNotificationSettings } from "./BatteryNotificationSettings";
+import { BatteryWarnings } from "./BatteryWarnings";
 import { applyDeviceFocus } from "../chartFocus";
 import { findClosestChartTimestamp, MAX_CONNECTED_GAP_MS } from "../chartReadout";
 import { getCropSeasons } from "../cropSeasons";
@@ -115,6 +117,9 @@ export default function Dashboard() {
   const [settings, setSettingsState] = useState<UserSettings | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showCropSeasonSettings, setShowCropSeasonSettings] = useState(false);
+  const [showBatteryNotifications, setShowBatteryNotifications] = useState(false);
+  const [batteryMonitoring, setBatteryMonitoring] = useState(false);
+  const [batteryWarningsRevision, setBatteryWarningsRevision] = useState(0);
   const [sheetNames, setSheetNames] = useState<string[]>([]);
   const [customLayoutResetKey, setCustomLayoutResetKey] = useState(0);
   const [viewMode, setViewMode] = useState<"edit" | "view">("view");
@@ -127,6 +132,7 @@ export default function Dashboard() {
       && window.matchMedia("(max-width: 639px)").matches,
   );
   const mobileControlsId = useId();
+  const batteryNotificationsButton = useRef<HTMLButtonElement>(null);
   const registryRequest = useRef(0);
   const registryRetry = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isViewMode = viewMode === "view";
@@ -178,6 +184,8 @@ export default function Dashboard() {
     setUnregistered(false);
     setAccessDenied(false);
     setError(null);
+    setShowBatteryNotifications(false);
+    setBatteryMonitoring(false);
   }, [user?.email]);
 
   const loadRegistry = async () => {
@@ -189,10 +197,11 @@ export default function Dashboard() {
     setRegistryLoading(true);
     setNeedsConsent(false); setError(null);
     try {
-      const { sources: src, users, acl, theme: t, layouts: lays } =
+      const { sources: src, users, acl, theme: t, layouts: lays, batteryMonitoring: batteryEnabled } =
         await loadAllRegistry(user.idToken);
       if (!isCurrent()) return;
       setSources(src); setLayouts(lays);
+      setBatteryMonitoring(batteryEnabled === true);
       if (t) setTheme(t);
       const me = users.find((u) => u.email.toLowerCase() === user.email.toLowerCase());
       if (!me || !me.enabled) { setUnregistered(true); return; }
@@ -843,7 +852,21 @@ export default function Dashboard() {
       <header id="dashboard-top" className={`dashboard-header px-4 sm:px-6 py-3 sm:py-4 border-b ${isViewMode ? "print:hidden" : ""}`}
         style={{ background: theme.surface }}>
         <div className="flex flex-col gap-3 xl:grid xl:grid-cols-[auto_1fr] xl:items-center xl:gap-6">
-          <div className="text-base sm:text-lg font-semibold">Soil Sensor Monitor</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="mr-auto text-base font-semibold sm:text-lg">Soil Sensor Monitor</div>
+            <button type="button" onClick={() => setShowSettings(true)}
+              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 sm:px-3 sm:text-sm">
+              表示設定
+            </button>
+            {proxyRegistry && user && selected && (
+              <button type="button" ref={batteryNotificationsButton} aria-expanded={showBatteryNotifications}
+                aria-controls={showBatteryNotifications ? "battery-notification-settings" : undefined}
+                onClick={() => setShowBatteryNotifications((open) => !open)}
+                className="rounded border border-sky-700 bg-white px-2 py-1 text-xs text-sky-800 sm:px-3 sm:text-sm">
+                通知設定
+              </button>
+            )}
+          </div>
           <div className="flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center xl:justify-end">
             {allowed.length !== 1 && (
               <div className="flex min-w-0 items-center gap-2">
@@ -1087,16 +1110,8 @@ export default function Dashboard() {
             >
               {isViewMode ? "編集モード" : "表示モード"}
             </button>
-            {!isViewMode && (
-              <>
-                <button onClick={() => setShowSettings(true)}
-                  className="px-2 sm:px-3 py-1 rounded bg-indigo-600 text-white text-xs sm:text-sm">
-                  設定
-                </button>
-                {isAdmin && (
-                  <a href="./admin" className="px-2 sm:px-3 py-1 rounded bg-slate-800 text-white text-xs sm:text-sm">管理</a>
-                )}
-              </>
+            {!isViewMode && isAdmin && (
+              <a href="./admin" className="px-2 sm:px-3 py-1 rounded bg-slate-800 text-white text-xs sm:text-sm">管理</a>
             )}
             <button
               onClick={() => { signOut(); setUser(null); }}
@@ -1109,6 +1124,20 @@ export default function Dashboard() {
           </div>
         </div>
       </header>
+
+      {showBatteryNotifications && proxyRegistry && user && selected && (
+        <BatteryNotificationSettings key={JSON.stringify(["battery-settings", user.email, selected.sourceId])}
+          source={selected} user={user} monitoringAvailable={batteryMonitoring} deviceNames={deviceNames}
+          onSaved={() => setBatteryWarningsRevision((revision) => revision + 1)} onClose={() => {
+            setShowBatteryNotifications(false);
+            batteryNotificationsButton.current?.focus();
+          }} />
+      )}
+      {batteryMonitoring && user && selected && (
+        <BatteryWarnings key={JSON.stringify(["battery-warnings", user.email, selected.sourceId])}
+          sourceId={selected.sourceId} email={user.email} idToken={user.idToken} deviceNames={deviceNames}
+          revision={batteryWarningsRevision} onOpenSettings={() => setShowBatteryNotifications(true)} />
+      )}
 
       {error && (
         <div className="m-4 p-3 rounded bg-rose-100 text-rose-700 text-sm flex items-center gap-3">

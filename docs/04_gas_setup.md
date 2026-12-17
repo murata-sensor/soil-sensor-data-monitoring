@@ -9,7 +9,7 @@ GAS は用途ごとにプロジェクトを分けます。特に Registry の管
 | ---- | ---------------------------- | ---------------- | ---- |
 | **(A) 受信用** | M5Stack / Mechatrax / PC の **各データ用スプレッドシート** に1つずつ | `m5stack_receiver.gs` / `mechatrax_receiver.gs`（+ `amedas_fetcher.gs`）/ `pc_serial_receiver.gs` | デバイスからの POST を受けて行を追記 |
 | **(B) Registry 管理用** | Registry にバインド、または ID 指定の独立プロジェクト | `admin_api.gs`（Firebase では + `firebase_auth.gs`） | 管理画面の読み書き |
-| **(B) Registry 閲覧用** | 管理用とは別プロジェクト。同じ Registry を参照 | `read_proxy.gs`（Firebase では + `firebase_auth.gs`） | 閲覧 Proxy。Firebase では必須 |
+| **(B) Registry 閲覧用** | 管理用とは別プロジェクト。同じ Registry を参照 | `read_proxy.gs`（Firebase では + `firebase_auth.gs`、個人通知では + `battery_notifications.gs`） | 閲覧 Proxy。Firebase では必須 |
 | **(C) アラート送信用** | **FTP データ用スプレッドシート** に 1 つ | `alert_mailer.gs` | `alerts` シートを監視してメール送信 |
 
 > 旧 v1 にあった `weather_fetcher.gs`（Open-Meteo）はリポジトリに残っていますが、
@@ -307,6 +307,35 @@ FTP では `sensor_raw`・`sensor_9am` も許可します。追加・年度別�
 **既存の Drive 共有はコード更新だけでは取り消せません。** Registry と実データの直接共有・
 リンク共有・グループ共有を見直し、一般閲覧者が Google Sheets 側から生データを取得できない状態にしてください。
 管理者と各 GAS 実行アカウントに必要な共有は維持します。
+
+### B-5. 個人向けバッテリー通知を有効にする（任意）
+
+**画面の警告表示**だけ使う場合は、**閲覧 Proxy のプロジェクト**で `read_proxy.gs` を更新し、`battery_notifications.gs` を追加して、B-4 の手順で既存の公開版を更新します。
+利用者がダッシュボードで保存したしきい値に対して警告を表示します。トリガーや Firebase の追加設定は不要です。画面表示のみの場合は、旧個人通知用の `processBatteryNotifications` トリガーがあれば停止します。
+
+ローカル開発サーバーも `VITE_GAS_PROXY_URL` の公開版 `/exec` に接続します。「接続先の閲覧 Proxy はバッテリー通知に対応していません」と表示された場合は、接続先が旧版のままでないか、上記 2 ファイルを追加・更新した版をデプロイ済みかを確認してください。ブラウザーの通知許可や Firebase の設定だけではこの表示は変わりません。
+
+**Web プッシュ配信**も使う場合は、次の設定を追加します。
+
+1. [Pages 側の Web プッシュ設定](03_pages_deploy.md#web-プッシュ任意)と同じ Firebase プロジェクトで、Google Cloud の **Firebase Cloud Messaging API** と **FCM Registration API** を有効にします。Firebase コンソールで **Web Push 証明書**の公開鍵を発行します。
+2. 閲覧 Proxy を [Firebase と同じ標準 Google Cloud プロジェクト](https://developers.google.com/apps-script/guides/cloud-platform-projects#use_a_different_standard_project)に関連付けます。WebApp の実行者と時間トリガーの実行者には、同プロジェクトで `cloudmessaging.messages.create` を含む権限（例: **Firebase Cloud Messaging API 管理者**）が必要です。Cloud プロジェクトの切り替え後は再承認が必要になります。
+3. 閲覧 Proxy の Script Properties に `BATTERY_PUSH_PROJECT_ID` を追加し、Pages の `VITE_FIREBASE_PROJECT_ID` と同じ **プロジェクト ID** を入れます。GAS のプロジェクト設定で `appsscript.json` を表示し、マニフェストの `oauthScopes` に FCM のスコープを加えます。マニフェストに未指定の場合、現在の閲覧 API と Web プッシュに必要なスコープは以下です。
+
+   ```json
+   "oauthScopes": [
+     "https://www.googleapis.com/auth/spreadsheets",
+     "https://www.googleapis.com/auth/script.external_request",
+     "https://www.googleapis.com/auth/firebase.messaging"
+   ]
+   ```
+
+4. 閲覧 Proxy の公開版を更新し、スプレッドシート読み取りと FCM 呼び出しを承認します。同じアカウントで時間主導型トリガー `processBatteryNotifications` を 1 つ登録します（例: 15 分おき）。既に個人通知用の同名トリガーがある場合は重複登録せず、再承認後に動作を確認します。
+5. Pages を再ビルドし、閲覧者として M5Stack などのデータソースを選びます。「通知設定」でしきい値を保存し、「この端末にプッシュ通知を送る」で許可します。「テスト通知を送る」で端末に表示されることを確認し、対象機器の低下・復旧も確認します。
+
+「テスト通知を送る」だけなら、しきい値の保存や時間トリガーは不要です。端末登録後すぐに試せます。
+
+通知はメールを送らないため、個人通知用だった `BATTERY_ALERT_DASHBOARD_URL` は不要です。受信 GAS と既存の FTP 警報用 `ALERT_TO` は変更しません。
+判定対象は Registry の `sources.sheetName` に登録した通常の記録タブです。FTP は継続して最新値が入るタブを登録してください。測定データ・メールアドレスはプッシュの本文に載せません。送信失敗時は Apps Script の実行ログとダッシュボードの送信結果を確認してください。
 
 ---
 
