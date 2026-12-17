@@ -3,13 +3,14 @@
  * time-driven trigger for processBatteryNotifications in the same project.
  */
 const BATTERY_SUBSCRIPTION_PREFIX = 'battery-subscription:';
+const BATTERY_SOURCE_RULE_PREFIX = 'battery-source-rule:';
+const BATTERY_SOURCE_STATE_PREFIX = 'battery-source-state:';
 const BATTERY_PUSH_PREFIX = 'battery-push:';
 const BATTERY_MAX_BROWSERS = 10;
 const BATTERY_TEST_INTERVAL_MS = 60 * 1000;
 
-function _batteryPrefix(email, sourceId) {
-  return BATTERY_SUBSCRIPTION_PREFIX + encodeURIComponent(email) + ':'
-    + encodeURIComponent(_proxyNormalizeSourceId(sourceId)) + ':';
+function _batteryScope(email, sourceId) {
+  return encodeURIComponent(email) + ':' + encodeURIComponent(_proxyNormalizeSourceId(sourceId)) + ':';
 }
 
 function _batteryPushProject(properties) {
@@ -87,17 +88,24 @@ function _batteryReadings(src) {
   return { unit: columns.unit, suggestedThreshold: columns.suggestedThreshold, devices };
 }
 
-function _batteryPublicSubscription(subscription) {
-  if (!subscription) return null;
-  return {
-    unit: subscription.unit, threshold: subscription.threshold,
-    lastSentAt: subscription.lastPushAt ?? null, failed: subscription.pushFailed === true,
-  };
+function _batteryPublicDelivery(state) {
+  return { lastSentAt: state.lastPushAt ?? null, failed: state.pushFailed === true };
 }
 
-function _batterySavedSettings(properties, prefix) {
+function _batteryPublicSubscription(subscription) {
+  return subscription ? {
+    unit: subscription.unit, threshold: subscription.threshold, ..._batteryPublicDelivery(subscription),
+  } : null;
+}
+
+function _batteryInheritedState(raw, rule) {
+  if (!raw || !rule) return null;
+  const state = JSON.parse(raw);
+  return state.ruleId === rule.ruleId ? state : null;
+}
+
+function _batterySavedSettings(entries, prefix) {
   const saved = new Map();
-  const entries = properties.getProperties();
   for (const key of Object.keys(entries)) {
     if (key.startsWith(prefix)) {
       const subscription = JSON.parse(entries[key]);
@@ -109,17 +117,22 @@ function _batterySavedSettings(properties, prefix) {
 
 function _handleBatteryNotification(ss, email, src, body) {
   const properties = PropertiesService.getScriptProperties();
-  const prefix = _batteryPrefix(email, src.sourceId);
+  const scope = _batteryScope(email, src.sourceId);
+  const prefix = BATTERY_SUBSCRIPTION_PREFIX + scope;
+  const sourceKey = BATTERY_SOURCE_RULE_PREFIX + scope;
+  const statePrefix = BATTERY_SOURCE_STATE_PREFIX + scope;
 
   if (body.action === 'batteryWarnings' || body.action === 'batteryNotifications') {
-    const saved = _batterySavedSettings(properties, prefix);
-    if (body.action === 'batteryWarnings' && !saved.size) return { ok: true, warnings: [] };
+    const entries = properties.getProperties();
+    const saved = _batterySavedSettings(entries, prefix);
+    const defaultRule = entries[sourceKey] ? JSON.parse(entries[sourceKey]) : null;
+    if (body.action === 'batteryWarnings' && !saved.size && !defaultRule) return { ok: true, warnings: [] };
     const readings = _batteryReadings(src);
     if (body.action === 'batteryWarnings') {
       const warnings = [];
-      for (const [deviceId, setting] of saved) {
-        const reading = readings.devices.get(deviceId);
-        if (reading && reading.value !== null && setting.unit === readings.unit && reading.value < setting.threshold) {
+      for (const [deviceId, reading] of readings.devices) {
+        const setting = saved.get(deviceId) ?? defaultRule;
+        if (reading.value !== null && setting?.unit === readings.unit && reading.value < setting.threshold) {
           warnings.push({ deviceId, value: reading.value, unit: setting.unit, threshold: setting.threshold,
             measuredAt: new Date(reading.time).toISOString() });
         }
@@ -129,13 +142,16 @@ function _handleBatteryNotification(ss, email, src, body) {
     const ids = [...new Set([...readings.devices.keys(), ...saved.keys()])].sort();
     return {
       ok: true, unit: readings.unit, suggestedThreshold: readings.suggestedThreshold,
+      defaultRule: defaultRule ? { unit: defaultRule.unit, threshold: defaultRule.threshold } : null,
       pushAvailable: Boolean(_batteryPushProject(properties)),
       devices: ids.map((deviceId) => {
         const reading = readings.devices.get(deviceId);
+        const subscription = _batteryPublicSubscription(saved.get(deviceId));
+        const state = subscription ? null : _batteryInheritedState(entries[statePrefix + encodeURIComponent(deviceId)], defaultRule);
         return {
           deviceId, value: reading?.value ?? null,
           measuredAt: reading ? new Date(reading.time).toISOString() : null,
-          subscription: _batteryPublicSubscription(saved.get(deviceId)),
+          subscription, ...(state ? { inheritedDelivery: _batteryPublicDelivery(state) } : {}),
         };
       }),
     };
@@ -149,12 +165,19 @@ function _handleBatteryNotification(ss, email, src, body) {
     if (body.action !== 'saveBatteryNotification') return _handleBatteryPush(properties, email, body);
 
     const { deviceId, threshold, unit } = body;
-    if (typeof deviceId !== 'string' || !deviceId || deviceId.length > 200) {
+    const allDevices = deviceId === null;
+    if (!allDevices && (typeof deviceId !== 'string' || !deviceId || deviceId.length > 200)) {
       return { ok: false, error: 'notification_unknown_device' };
     }
-    const key = prefix + encodeURIComponent(deviceId);
+    const suffix = allDevices ? '' : encodeURIComponent(deviceId);
+    const key = allDevices ? sourceKey : prefix + suffix;
     if (threshold === null) {
       properties.deleteProperty(key);
+      if (allDevices) {
+        for (const entry of Object.keys(properties.getProperties())) {
+          if (entry.startsWith(statePrefix)) properties.deleteProperty(entry);
+        }
+      }
       return { ok: true, subscription: null };
     }
     if (typeof threshold !== 'number' || !Number.isFinite(threshold) || threshold <= 0
@@ -164,14 +187,18 @@ function _handleBatteryNotification(ss, email, src, body) {
     const currentSource = _proxyFindSource(ss, src.sourceId, sourceRows);
     const readings = _batteryReadings(currentSource);
     if (unit !== readings.unit) return { ok: false, error: 'notification_unit_changed' };
-    if (!readings.devices.has(deviceId)) return { ok: false, error: 'notification_unknown_device' };
+    if (!allDevices && !readings.devices.has(deviceId)) return { ok: false, error: 'notification_unknown_device' };
     const raw = properties.getProperty(key);
     const previous = raw ? JSON.parse(raw) : null;
     if (previous?.threshold === threshold && previous.unit === unit) {
       return { ok: true, subscription: _batteryPublicSubscription(previous) };
     }
-    const subscription = { email, sourceId: _proxyNormalizeSourceId(src.sourceId), deviceId, threshold, unit };
+    const subscription = {
+      email, sourceId: _proxyNormalizeSourceId(src.sourceId), deviceId, threshold, unit,
+      ...(allDevices ? { ruleId: Utilities.getUuid() } : {}),
+    };
     properties.setProperty(key, JSON.stringify(subscription));
+    if (!allDevices) properties.deleteProperty(statePrefix + suffix);
     return { ok: true, subscription: _batteryPublicSubscription(subscription) };
   } finally {
     lock.releaseLock();
@@ -232,7 +259,8 @@ function processBatteryNotifications() {
   if (!lock.tryLock(5000)) throw new Error('Battery notification job is busy');
   try {
     const entries = properties.getProperties();
-    const keys = Object.keys(entries).filter((key) => key.startsWith(BATTERY_SUBSCRIPTION_PREFIX));
+    const keys = Object.keys(entries).filter((key) =>
+      key.startsWith(BATTERY_SUBSCRIPTION_PREFIX) || key.startsWith(BATTERY_SOURCE_RULE_PREFIX));
     if (!keys.length) return;
     const browsersByEmail = new Map();
     for (const key of Object.keys(entries)) {
@@ -254,35 +282,23 @@ function processBatteryNotifications() {
         if (!src || !_proxyAuthorize(ss, sub.email, sub.sourceId, sources)) continue;
         if (!readingsBySource.has(sub.sourceId)) readingsBySource.set(sub.sourceId, _batteryReadings(src));
         const { unit, devices } = readingsBySource.get(sub.sourceId);
-        const reading = devices.get(sub.deviceId);
-        if (unit !== sub.unit || !reading || reading.value === null) continue;
-        const measuredAt = new Date(reading.time).toISOString();
-        if (sub.lastPushMeasurementAt && measuredAt < sub.lastPushMeasurementAt) continue;
-        const low = reading.value < sub.threshold;
-        const delivered = new Set((sub.pushedLowTo || []).filter((id) => browsers.has(id)));
-        let pushFailed = false;
-        let sent = false;
-        for (const [id, browser] of browsers) {
-          if (delivered.has(id) === low) continue;
+        if (unit !== sub.unit) continue;
+        if (!key.startsWith(BATTERY_SOURCE_RULE_PREFIX)) {
+          failed += _processBatteryReading(properties, project, browsers, devices.get(sub.deviceId), sub.threshold, key, sub);
+          continue;
+        }
+        const scope = _batteryScope(sub.email, sub.sourceId);
+        for (const [deviceId, reading] of devices) {
           try {
-            if (!_sendBatteryPush(project, browser, low ? 'low' : 'recovered')) {
-              properties.deleteProperty(browser.key);
-              browsers.delete(id);
-              delivered.delete(id);
-              continue;
-            }
-            if (low) delivered.add(id);
-            else delivered.delete(id);
-            sent = true;
+            const suffix = scope + encodeURIComponent(deviceId);
+            if (Object.prototype.hasOwnProperty.call(entries, BATTERY_SUBSCRIPTION_PREFIX + suffix)) continue;
+            const stateKey = BATTERY_SOURCE_STATE_PREFIX + suffix;
+            const state = _batteryInheritedState(entries[stateKey], sub) ?? { ruleId: sub.ruleId };
+            failed += _processBatteryReading(properties, project, browsers, reading, sub.threshold, stateKey, state);
           } catch {
-            console.error('Battery Web Push delivery failed');
-            pushFailed = true;
+            console.error('Could not process an inherited battery notification');
             failed += 1;
           }
-        }
-        if (sent || pushFailed !== (sub.pushFailed === true) || delivered.size !== (sub.pushedLowTo || []).length) {
-          const last = sent ? { lastPushAt: new Date().toISOString(), lastPushMeasurementAt: measuredAt } : {};
-          properties.setProperty(key, JSON.stringify({ ...sub, ...last, pushedLowTo: [...delivered], pushFailed }));
         }
       } catch {
         console.error('Could not process a battery notification subscription');
@@ -293,6 +309,40 @@ function processBatteryNotifications() {
   } finally {
     lock.releaseLock();
   }
+}
+
+function _processBatteryReading(properties, project, browsers, reading, threshold, key, state) {
+  if (!reading || reading.value === null) return 0;
+  const measuredAt = new Date(reading.time).toISOString();
+  if (state.lastPushMeasurementAt && measuredAt < state.lastPushMeasurementAt) return 0;
+  const low = reading.value < threshold;
+  const previouslyDelivered = state.pushedLowTo || [];
+  const delivered = new Set(previouslyDelivered.filter((id) => browsers.has(id)));
+  let failures = 0;
+  let sent = false;
+  for (const [id, browser] of browsers) {
+    if (delivered.has(id) === low) continue;
+    try {
+      if (!_sendBatteryPush(project, browser, low ? 'low' : 'recovered')) {
+        properties.deleteProperty(browser.key);
+        browsers.delete(id);
+        delivered.delete(id);
+        continue;
+      }
+      if (low) delivered.add(id);
+      else delivered.delete(id);
+      sent = true;
+    } catch {
+      console.error('Battery Web Push delivery failed');
+      failures += 1;
+    }
+  }
+  const pushFailed = failures > 0;
+  if (sent || pushFailed !== (state.pushFailed === true) || delivered.size !== previouslyDelivered.length) {
+    const last = sent ? { lastPushAt: new Date().toISOString(), lastPushMeasurementAt: measuredAt } : {};
+    properties.setProperty(key, JSON.stringify({ ...state, ...last, pushedLowTo: [...delivered], pushFailed }));
+  }
+  return failures;
 }
 
 function _sendBatteryPush(project, browser, kind) {

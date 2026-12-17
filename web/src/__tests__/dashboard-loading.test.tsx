@@ -192,7 +192,7 @@ describe("dashboard loading without redundant source reads", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("shows a mobile viewer the M5Stack warning without requiring push and can register this browser", async () => {
+  it("defaults to all M5Stack devices and can register this browser separately from the shared warning", async () => {
     vi.stubGlobal("matchMedia", () => ({
       matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
     }));
@@ -211,7 +211,10 @@ describe("dashboard loading without redundant source reads", () => {
       .mockResolvedValue("synthetic-installation");
     const requests: Record<string, unknown>[] = [];
     const reading = { deviceId: "m5-01", value: 4.83, measuredAt: "2026-01-02T00:00:00Z" };
+    const otherReading = { ...reading, deviceId: "m5-02" };
+    const individualRule = { unit: "V", threshold: 4.5, lastSentAt: null, failed: false };
     let threshold: number | null = null;
+    let override: typeof individualRule | null = individualRule;
     vi.stubGlobal("fetch", vi.fn(async (_url: string, options: RequestInit) => {
       const request = JSON.parse(String(options.body));
       requests.push(request);
@@ -219,14 +222,23 @@ describe("dashboard loading without redundant source reads", () => {
         case "batteryNotifications":
           return new Response(JSON.stringify({
             ok: true, unit: "V", suggestedThreshold: null, pushAvailable: true,
-            devices: [{ ...reading, subscription: null }],
+            defaultRule: threshold === null ? null : { unit: "V", threshold },
+            devices: [{ ...reading, subscription: null }, { ...otherReading, subscription: override }],
           }));
         case "batteryWarnings":
           return new Response(JSON.stringify({
-            ok: true, warnings: threshold !== null && reading.value < threshold
-              ? [{ ...reading, unit: "V", threshold }] : [],
+            ok: true,
+            warnings: [reading, otherReading].flatMap((device) => {
+              const limit = device === otherReading ? override?.threshold ?? threshold : threshold;
+              return limit !== null && device.value < limit ? [{ ...device, unit: "V", threshold: limit }] : [];
+            }),
           }));
         case "saveBatteryNotification":
+          if (request.deviceId === otherReading.deviceId && request.threshold === null) {
+            override = null;
+            return new Response(JSON.stringify({ ok: true, subscription: null }));
+          }
+          if (request.deviceId !== null) throw new Error("Unexpected notification target");
           threshold = Number(request.threshold);
           return new Response(JSON.stringify({
             ok: true, subscription: { unit: "V", threshold, lastSentAt: null, failed: false },
@@ -250,17 +262,26 @@ describe("dashboard loading without redundant source reads", () => {
     fireEvent.click(notifications);
     const panel = within(screen.getByRole("region", { name: /^バッテリー通知設定/ }));
     expect(await panel.findByRole("option", { name: "m5-01" })).toBeInTheDocument();
-    expect(panel.getByText(/4\.83 V/)).toBeInTheDocument();
+    const target = panel.getByRole("combobox", { name: "対象機器" });
+    expect(target).toHaveDisplayValue("このデータソースの全機器");
     fireEvent.change(panel.getByRole("spinbutton", { name: "通知しきい値 (V)" }), { target: { value: "5" } });
-    fireEvent.click(panel.getByRole("button", { name: "しきい値を保存" }));
-    expect(await panel.findByText("しきい値を保存しました。")).toBeInTheDocument();
+    fireEvent.click(panel.getByRole("button", { name: "共通のしきい値を保存" }));
+    expect(await panel.findByText("共通のしきい値を保存しました。")).toBeInTheDocument();
     const warning = await screen.findByRole("region", { name: "バッテリー警告" });
     expect(warning).toHaveTextContent(/m5-01.*4\.83 V.*しきい値 5 V/);
+    expect(warning).not.toHaveTextContent("m5-02");
     expect(requestRegistration).not.toHaveBeenCalled();
     expect(requests.find(({ action }) => action === "saveBatteryNotification")).toEqual({
-      action: "saveBatteryNotification", deviceId: "m5-01", threshold: 5, unit: "V",
+      action: "saveBatteryNotification", deviceId: null, threshold: 5, unit: "V",
       sourceId: registry.sources[0].sourceId, idToken: "refreshed-token",
     });
+    fireEvent.change(target, { target: { value: "m5-02" } });
+    expect(panel.getByText("警告条件：個別設定を使用中")).toBeInTheDocument();
+    expect(panel.getByRole("spinbutton", { name: "通知しきい値 (V)" })).toHaveValue(4.5);
+    fireEvent.click(panel.getByRole("button", { name: "共通設定に戻す" }));
+    expect(await panel.findByText("警告条件：共通設定を使用中")).toBeInTheDocument();
+    expect(panel.getByRole("spinbutton", { name: "通知しきい値 (V)" })).toHaveValue(5);
+    await waitFor(() => expect(warning).toHaveTextContent(/m5-02.*しきい値 5 V/));
     const enable = panel.getByRole("button", { name: "この端末にプッシュ通知を送る" });
     fireEvent.click(enable);
     expect(await panel.findByText("端末またはブラウザーの設定で通知を許可してください。")).toBeInTheDocument();

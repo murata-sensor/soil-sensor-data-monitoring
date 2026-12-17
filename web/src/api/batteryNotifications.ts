@@ -3,18 +3,24 @@ import { isRecord } from "../configValidation";
 
 export type BatteryUnit = "V" | "%";
 
-export interface BatterySubscription {
+export interface BatteryRule {
   unit: BatteryUnit;
   threshold: number;
+}
+
+interface BatteryDelivery {
   lastSentAt: string | null;
   failed: boolean;
 }
+
+export type BatterySubscription = BatteryRule & BatteryDelivery;
 
 export interface BatteryDevice {
   deviceId: string;
   value: number | null;
   measuredAt: string | null;
   subscription: BatterySubscription | null;
+  inheritedDelivery?: BatteryDelivery;
 }
 
 export interface BatteryWarning {
@@ -28,13 +34,14 @@ export interface BatteryWarning {
 interface BatteryNotifications {
   unit: BatteryUnit;
   suggestedThreshold: number | null;
+  defaultRule?: BatteryRule | null;
   devices: BatteryDevice[];
   pushAvailable: boolean;
 }
 
 type Request =
   | { action: "batteryNotifications" | "batteryWarnings" }
-  | { action: "saveBatteryNotification"; deviceId: string; threshold: number | null; unit: BatteryUnit }
+  | { action: "saveBatteryNotification"; deviceId: string | null; threshold: number | null; unit: BatteryUnit }
   | { action: "registerBatteryPush"; browserId: string; installationId: string }
   | { action: "unregisterBatteryPush" | "testBatteryPush"; browserId: string };
 
@@ -50,15 +57,23 @@ function isTimestamp(value: unknown): value is string | null {
   return value === null || (typeof value === "string" && Number.isFinite(Date.parse(value)));
 }
 
+function isRule(value: unknown): value is BatteryRule {
+  return isRecord(value) && isUnit(value.unit) && isFiniteNumber(value.threshold);
+}
+
+function isDelivery(value: unknown): value is BatteryDelivery {
+  return isRecord(value) && isTimestamp(value.lastSentAt) && typeof value.failed === "boolean";
+}
+
 function isSubscription(value: unknown): value is BatterySubscription | null {
-  return value === null || (isRecord(value) && isUnit(value.unit) && isFiniteNumber(value.threshold)
-    && isTimestamp(value.lastSentAt) && typeof value.failed === "boolean");
+  return value === null || (isRule(value) && isDelivery(value));
 }
 
 function isDevice(value: unknown): value is BatteryDevice {
   return isRecord(value) && typeof value.deviceId === "string"
     && (value.value === null || isFiniteNumber(value.value)) && isTimestamp(value.measuredAt)
-    && isSubscription(value.subscription);
+    && isSubscription(value.subscription)
+    && (value.inheritedDelivery === undefined || isDelivery(value.inheritedDelivery));
 }
 
 function isWarning(value: unknown): value is BatteryWarning {
@@ -105,12 +120,13 @@ export async function loadBatteryNotifications(
 ): Promise<BatteryNotifications> {
   const result = await request(sourceId, idToken, { action: "batteryNotifications" }, signal);
   if (!isUnit(result.unit) || (result.suggestedThreshold !== null && !isFiniteNumber(result.suggestedThreshold))
+      || (result.defaultRule !== undefined && result.defaultRule !== null && !isRule(result.defaultRule))
       || !Array.isArray(result.devices) || !result.devices.every(isDevice)
       || typeof result.pushAvailable !== "boolean") {
     throw new Error("通知設定を読み込めませんでした。通知サービスの設定を確認してください。");
   }
-  return { unit: result.unit, suggestedThreshold: result.suggestedThreshold, devices: result.devices,
-    pushAvailable: result.pushAvailable };
+  return { unit: result.unit, suggestedThreshold: result.suggestedThreshold, defaultRule: result.defaultRule,
+    devices: result.devices, pushAvailable: result.pushAvailable };
 }
 
 export async function loadBatteryWarnings(
@@ -124,7 +140,7 @@ export async function loadBatteryWarnings(
 }
 
 export async function saveBatteryNotification(
-  sourceId: string, idToken: string, deviceId: string, unit: BatteryUnit, threshold: number | null,
+  sourceId: string, idToken: string, deviceId: string | null, unit: BatteryUnit, threshold: number | null,
 ): Promise<BatterySubscription | null> {
   const result = await request(sourceId, idToken, { action: "saveBatteryNotification", deviceId, unit, threshold });
   if (!isSubscription(result.subscription) || (threshold === null) !== (result.subscription === null)) {

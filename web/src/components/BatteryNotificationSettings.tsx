@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  loadBatteryNotifications, saveBatteryNotification, type BatteryDevice, type BatteryUnit,
+  loadBatteryNotifications, saveBatteryNotification, type BatteryRule, type BatteryUnit,
 } from "../api/batteryNotifications";
 import type { SignedInUser } from "../auth/google";
 import { deviceDisplayName } from "../settings";
@@ -16,9 +16,8 @@ interface Props {
   onClose: () => void;
 }
 
-function thresholdInput(device: BatteryDevice | undefined, unit: BatteryUnit, suggested: number | null): string {
-  const saved = device?.subscription;
-  return String(saved?.unit === unit ? saved.threshold : suggested ?? "");
+function thresholdInput(rule: BatteryRule | null | undefined, unit: BatteryUnit, suggested: number | null): string {
+  return String(rule?.unit === unit ? rule.threshold : suggested ?? "");
 }
 
 function displayTime(timestamp: string): string {
@@ -37,7 +36,12 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
   const { idToken } = user;
   const data = monitoringAvailable ? loadedData : null;
   const device = data?.devices.find((entry) => entry.deviceId === deviceId);
+  const allDevices = deviceId === "";
+  const defaultRule = data?.defaultRule;
   const subscription = device?.subscription;
+  const effectiveRule = subscription ?? defaultRule;
+  const delivery = subscription ?? device?.inheritedDelivery;
+  const canEdit = allDevices ? defaultRule !== undefined : !!device;
   const label = data?.unit === "%" ? "電池残量" : "電池電圧";
 
   useEffect(() => { heading.current?.focus(); }, []);
@@ -50,8 +54,9 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
     void loadBatteryNotifications(sourceId, idToken, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
       setData(result);
-      setDeviceId(result.devices[0]?.deviceId ?? "");
-      setThreshold(thresholdInput(result.devices[0], result.unit, result.suggestedThreshold));
+      const firstDevice = result.defaultRule === undefined ? result.devices[0] : undefined;
+      setDeviceId(firstDevice?.deviceId ?? "");
+      setThreshold(thresholdInput(firstDevice?.subscription ?? result.defaultRule, result.unit, result.suggestedThreshold));
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) {
         setNotice({ type: "error", text: error instanceof Error ? error.message : "通知設定を読み込めませんでした。" });
@@ -74,16 +79,30 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
   };
 
   const save = async (value: number | null) => {
-    if (!device || !data) return;
+    if (!canEdit || !data) return;
     await run(async () => {
-      const saved = await saveBatteryNotification(sourceId, idToken, deviceId, data.unit, value);
-      setData((current) => current && ({
-        ...current,
-        devices: current.devices.map((item) => item.deviceId === deviceId ? { ...item, subscription: saved } : item),
-      }));
-      setThreshold(thresholdInput({ ...device, subscription: saved }, data.unit, data.suggestedThreshold));
+      const saved = await saveBatteryNotification(sourceId, idToken, allDevices ? null : deviceId, data.unit, value);
+      setData((current) => {
+        if (!current) return current;
+        if (allDevices) {
+          const ruleChanged = current.defaultRule?.threshold !== saved?.threshold || current.defaultRule?.unit !== saved?.unit;
+          return {
+            ...current, defaultRule: saved,
+            devices: ruleChanged ? current.devices.map((item) => ({ ...item, inheritedDelivery: undefined })) : current.devices,
+          };
+        }
+        return {
+          ...current,
+          devices: current.devices.map((item) => item.deviceId === deviceId
+            ? { ...item, subscription: saved, inheritedDelivery: undefined } : item),
+        };
+      });
+      setThreshold(thresholdInput(allDevices ? saved : saved ?? defaultRule, data.unit, data.suggestedThreshold));
       onSaved();
-    }, value === null ? "この機器の警告条件を解除しました。" : "しきい値を保存しました。");
+    }, value !== null ? allDevices ? "共通のしきい値を保存しました。" : "しきい値を保存しました。"
+      : allDevices ? "共通の警告条件を解除しました。個別設定は残ります。"
+        : defaultRule?.unit === data.unit ? "個別設定を解除し、共通の警告条件に戻しました。"
+          : "この機器の警告条件を解除しました。");
   };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -109,17 +128,19 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
         しきい値を下回った機器をダッシュボードに表示します。Web プッシュは有効にした端末にのみ届きます。
         {source.schemaType === "remote-ftp" ? "FTP データの取り込み後、定期チェックで判定します。" : "受信済みのデータを定期チェックで判定します。"}
       </p>
-      {data && device && (
+      {data && canEdit && (
         <form className="mt-3 space-y-3" onSubmit={submit}>
           <label className="block text-sm">
-            機器
+            対象機器
             <select className="ml-2 max-w-full rounded border border-slate-300 px-2 py-1"
               value={deviceId} disabled={pending} onChange={(event) => {
                 const id = event.target.value;
                 setDeviceId(id);
-                setThreshold(thresholdInput(data.devices.find((entry) => entry.deviceId === id), data.unit, data.suggestedThreshold));
+                const rule = data.devices.find((entry) => entry.deviceId === id)?.subscription ?? defaultRule;
+                setThreshold(thresholdInput(rule, data.unit, data.suggestedThreshold));
                 setNotice(null);
               }}>
+              {defaultRule !== undefined && <option value="">このデータソースの全機器</option>}
               {data.devices.map(({ deviceId: id }) => {
                 const name = deviceDisplayName(id, deviceNames);
                 return <option key={id} value={id}>{name === id ? id : `${name} (${id})`}</option>;
@@ -127,12 +148,20 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
             </select>
           </label>
           <p className="text-sm">
-            警告条件：{subscription ? subscription.unit === data.unit ? "設定済み" : "再設定が必要" : "未設定"}
+            警告条件：{effectiveRule ? effectiveRule.unit !== data.unit ? "再設定が必要"
+              : allDevices ? "共通設定あり" : subscription ? "個別設定を使用中" : "共通設定を使用中" : "未設定"}
           </p>
-          <p className="text-sm text-slate-600">
-            最新の{label}：{device.value === null ? "測定値なし" : `${device.value} ${data.unit}`}
-            {device.measuredAt && `（${displayTime(device.measuredAt)}）`}
-          </p>
+          {allDevices && (
+            <p className="text-sm text-slate-600">
+              今後追加・交換する機器にも適用します。個別のしきい値がある機器には、個別設定を優先します。
+            </p>
+          )}
+          {device && (
+            <p className="text-sm text-slate-600">
+              最新の{label}：{device.value === null ? "測定値なし" : `${device.value} ${data.unit}`}
+              {device.measuredAt && `（${displayTime(device.measuredAt)}）`}
+            </p>
+          )}
           <label className="block text-sm">
             通知しきい値 ({data.unit})
             <input className="ml-2 w-24 rounded border border-slate-300 px-2 py-1" type="number" step="any"
@@ -142,19 +171,25 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
           {data.suggestedThreshold === null && (
             <p className="text-xs text-slate-600">機器の電源仕様に合わせて電圧を入力してください。残量％への換算は行いません。</p>
           )}
-          {subscription && subscription.unit !== data.unit && (
+          {effectiveRule && effectiveRule.unit !== data.unit && (
             <p className="text-sm text-amber-800">測定の単位が変わりました。通知を再開するにはしきい値を保存し直してください。</p>
           )}
-          <p className="text-sm">
-            {subscription?.lastSentAt ? `前回の Web プッシュ送信：${displayTime(subscription.lastSentAt)}` : "Web プッシュの送信履歴はありません。"}
-            {subscription?.failed && " 最新の通知を送信できませんでした。次回のチェック時に再判定します。"}
-          </p>
+          {!allDevices && (
+            <p className="text-sm">
+              {delivery?.lastSentAt ? `前回の Web プッシュ送信：${displayTime(delivery.lastSentAt)}` : "Web プッシュの送信履歴はありません。"}
+              {delivery?.failed && " 最新の通知を送信できませんでした。次回のチェック時に再判定します。"}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
-            <button type="submit" disabled={pending || !device.measuredAt}
-              className="rounded bg-sky-700 px-3 py-1.5 text-sm text-white disabled:opacity-50">しきい値を保存</button>
-            {subscription && (
+            <button type="submit" disabled={pending || (!allDevices && !device?.measuredAt)}
+              className="rounded bg-sky-700 px-3 py-1.5 text-sm text-white disabled:opacity-50">
+              {allDevices ? "共通のしきい値を保存" : "しきい値を保存"}
+            </button>
+            {(allDevices ? defaultRule : subscription) && (
               <button type="button" disabled={pending} onClick={() => void save(null)}
-                className="rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50">警告条件を解除</button>
+                className="rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50">
+                {allDevices ? "共通の警告条件を解除" : defaultRule?.unit === data.unit ? "共通設定に戻す" : "警告条件を解除"}
+              </button>
             )}
           </div>
         </form>
@@ -166,7 +201,12 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
         </p>
       )}
       {monitoringAvailable && !data && !notice && <p role="status" className="mt-3 text-sm">通知設定を読み込み中…</p>}
-      {data?.devices.length === 0 && <p className="mt-3 text-sm">通知を設定できる機器の測定記録がまだありません。</p>}
+      {data?.defaultRule !== undefined && !data.devices.length && (
+        <p className="mt-3 text-sm">機器の測定記録はまだありません。データが届いたら共通設定で判定します。</p>
+      )}
+      {data?.defaultRule === undefined && data && (
+        <p className="mt-3 text-sm text-amber-800">共通設定を使うには、閲覧用 GAS を更新してからページを再読み込みしてください。</p>
+      )}
       {monitoringAvailable && notice && <p role={notice.type === "error" ? "alert" : "status"}
         className={`mt-3 text-sm ${notice.type === "error" ? "text-rose-700" : "text-emerald-800"}`}>{notice.text}</p>}
       {monitoringAvailable && !data && notice && (

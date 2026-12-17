@@ -187,6 +187,75 @@ test('battery pushes retry only failed browsers and recover only on a valid meas
   assert.equal(read().devices[0].subscription, null);
 });
 
+test('one source rule covers future devices and takes effect only where there is no device override', () => {
+  const { call, claims, check, data, push, read, register, save, warnings } = batteryFixture('m5stack',
+    ['Date', 'SerialNumber', 'Battery(V)'], []);
+  const saveAll = (threshold, unit = 'V', sourceId = 'allowed') => save(threshold, unit, { deviceId: null, sourceId });
+  assert.equal(saveAll(4, 'V', 'denied').error, 'forbidden');
+  assert.equal(saveAll(20, '%').error, 'notification_unit_changed');
+  assert.equal(saveAll(4).ok, true);
+  assert.deepEqual(read().defaultRule, { unit: 'V', threshold: 4 });
+  assert.deepEqual(read().devices, []);
+
+  claims.email = 'other@example.test';
+  assert.equal(read().defaultRule, null);
+  claims.email = 'viewer@example.test';
+  data.measurements.push(['2026-01-02 09:00:00', 'device-1', 3.8]);
+  assert.equal(save(3.5).ok, true);
+  data.measurements.push(['2026-01-02 09:01:00', 'device-2', 3.8]);
+  const warnedDevices = () => warnings().warnings.map(({ deviceId, threshold }) => [deviceId, threshold]);
+  assert.deepEqual(warnedDevices(), [['device-2', 4]]);
+  assert.equal(register().ok, true);
+  check();
+  check();
+  assert.deepEqual(push.sent.map(({ data }) => data.kind), ['low']);
+  const [specific, inherited] = read().devices;
+  assert.equal(specific.subscription.threshold, 3.5);
+  assert.equal(inherited.subscription, null);
+  assert(inherited.inheritedDelivery.lastSentAt);
+
+  assert.equal(saveAll(4.5).ok, true);
+  assert.deepEqual(warnedDevices(), [['device-2', 4.5]]);
+  assert.equal(saveAll(null).ok, true);
+  assert.deepEqual(warnedDevices(), []);
+  assert.equal(read().devices[0].subscription.threshold, 3.5);
+  assert.equal(saveAll(4).ok, true);
+  assert.equal(save(null).ok, true);
+  assert.deepEqual(warnedDevices(), [['device-1', 4], ['device-2', 4]]);
+  claims.email = 'other@example.test';
+  assert.deepEqual(call({ action: 'batteryWarnings', sourceId: 'allowed' }).warnings, []);
+});
+
+test('inherited push transitions stay independent across devices and do not create device overrides', () => {
+  const { check, data, push, read, register, save, warnings } = batteryFixture('m5stack',
+    ['Date', 'SerialNumber', 'Battery(V)'], [
+      ['2026-01-02 09:00:00', 'device-1', 3.8],
+      ['2026-01-02 09:00:00', 'device-2', 4.2],
+    ]);
+  assert.equal(save(4, 'V', { deviceId: null }).ok, true);
+  assert.equal(register().ok, true);
+  const sentKinds = () => push.sent.map(({ data }) => data.kind);
+  check();
+  assert.deepEqual(sentKinds(), ['low']);
+  assert.equal(save(4, 'V', { deviceId: null }).ok, true);
+  data.measurements.push(['2026-01-02 09:01:00', 'device-2', 3.9]);
+  check();
+  check();
+  assert.deepEqual(sentKinds(), ['low', 'low']);
+  data.measurements.push(['2026-01-02 09:02:00', 'device-1', '']);
+  check();
+  assert.deepEqual(sentKinds(), ['low', 'low']);
+  data.measurements.push(['2026-01-02 09:03:00', 'device-1', 4]);
+  check();
+  assert.deepEqual(sentKinds(), ['low', 'low', 'recovered']);
+  assert.deepEqual(warnings().warnings.map(({ deviceId }) => deviceId), ['device-2']);
+  data.measurements.push(['2026-01-02 09:04:00', 'device-2', 4.1]);
+  check();
+  check();
+  assert.deepEqual(sentKinds(), ['low', 'low', 'recovered', 'recovered']);
+  assert(read().devices.every(({ subscription }) => subscription === null));
+});
+
 test('push registrations and tests are account-scoped and delivery stops when access is revoked', () => {
   const { check, claims, push, read, register, testPush, registry, save, warnings } = batteryFixture('m5stack',
     ['Date', 'SerialNumber', 'Battery(V)'], [['2026-01-02 09:00:00', 'device-1', 4.2]]);
