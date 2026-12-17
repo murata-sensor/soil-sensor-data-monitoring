@@ -79,7 +79,7 @@ async function expectUsableDashboard(view: Awaited<ReturnType<typeof dashboard>>
   expect(view.container.querySelector(".min-h-screen")).toHaveStyle({ background: "#123456" });
   const editButton = view.queryByRole("button", { name: "編集モード" });
   if (editButton) fireEvent.click(editButton);
-  fireEvent.click(view.getByRole("button", { name: "設定" }));
+  fireEvent.click(view.getByRole("button", { name: "表示設定" }));
   expect(view.getByRole("heading", { name: "ダッシュボード設定" })).toBeInTheDocument();
 }
 

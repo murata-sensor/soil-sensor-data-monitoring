@@ -47,6 +47,10 @@ function _proxyAllowedSheets(src) {
   return Array.from(new Set(names.filter(Boolean)));
 }
 
+function _proxyHeaderName(value) {
+  return String(value).trim().replace(/\uFF08/g, '(').replace(/\uFF09/g, ')');
+}
+
 function _proxyDisplayValues(values, schemaType, isEvents) {
   if (!values.length) return [];
   const common = ['Date', 'SerialNumber', 'Battery(V)', 'Temperature(degC)', 'VWC(%)',
@@ -69,8 +73,7 @@ function _proxyDisplayValues(values, schemaType, isEvents) {
     : columns[schemaType] || []);
   const indexes = [];
   values[0].forEach((header, index) => {
-    const name = String(header).trim().replace(/\uFF08/g, '(').replace(/\uFF09/g, ')');
-    if (allowed.has(name)) indexes.push(index);
+    if (allowed.has(_proxyHeaderName(header))) indexes.push(index);
   });
   return indexes.length ? values.map((row) => indexes.map((index) => {
     const cell = row[index];
@@ -101,6 +104,19 @@ function doPost(e) {
     }
     const src = _proxyFindSource(ss, sourceId, sourceRows);
     if (!src) return _proxyJson({ ok: false, error: 'unknown sourceId' });
+
+    if (['batteryNotifications', 'batteryWarnings', 'saveBatteryNotification',
+      'registerBatteryPush', 'unregisterBatteryPush', 'testBatteryPush'].includes(body.action)) {
+      if (typeof _handleBatteryNotification !== 'function') {
+        return _proxyJson({ ok: false, error: 'notification_unavailable' });
+      }
+      try {
+        return _proxyJson(_handleBatteryNotification(ss, email, src, body));
+      } catch {
+        console.error('Battery notification request failed: ' + body.action);
+        return _proxyJson({ ok: false, error: 'notification_request_failed' });
+      }
+    }
 
     const remote = SpreadsheetApp.openById(src.spreadsheetId);
     const allowedSheets = _proxyAllowedSheets(src).filter((name) => name === String(src.sheetName).trim()
@@ -140,6 +156,7 @@ function _handleRegistryRead(email) {
 
   const role = String(me.role || '').trim().toLowerCase();
   if (role !== 'admin' && role !== 'viewer') return _proxyJson({ ok: false, error: 'forbidden' });
+  const batteryMonitoring = typeof _handleBatteryNotification === 'function';
   if (role === 'viewer') {
     const sourceRows = _proxySheetAsObjects(ss, PROXY_SOURCES_SHEET);
     const sources = sourceRows
@@ -160,6 +177,7 @@ function _handleRegistryRead(email) {
       });
     return _proxyJson({
       ok: true,
+      batteryMonitoring,
       sources: _proxyProjectRows(sources, ['sourceId', 'displayName', 'schemaType', 'spreadsheetId',
         'sheetName', 'headerRow', 'siteId', 'tz', 'accessMode', 'enabled']),
       users: _proxyProjectRows([me], ['email', 'role', 'enabled']),
@@ -170,6 +188,7 @@ function _handleRegistryRead(email) {
   }
   const result = {
     ok: true,
+    batteryMonitoring,
     sources: _proxySheetValues(ss, 'sources'),
     users: _proxySheetValues(ss, 'users'),
     acl: _proxySheetValues(ss, 'acl'),

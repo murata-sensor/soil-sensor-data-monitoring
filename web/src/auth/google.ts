@@ -1,5 +1,7 @@
 import * as legacy from "./legacyGoogle";
 import { getFirebaseIdToken, signOutFirebase } from "./firebase";
+import { clearBatteryPushBinding } from "../batteryPushState";
+import { unsubscribeBatteryBrowser } from "../batteryPush";
 
 export * from "./legacyGoogle";
 
@@ -10,6 +12,9 @@ export function getValidIdToken(token: string): Promise<string> {
 }
 
 export function signOut(): void {
+  void clearBatteryPushBinding().then(async (cleared) => {
+    if (cleared) await unsubscribeBatteryBrowser();
+  }).catch(() => console.error("端末のプッシュ通知登録を消去できませんでした。"));
   if (isFirebaseAuthEnabled) signOutFirebase();
   else legacy.signOut();
 }

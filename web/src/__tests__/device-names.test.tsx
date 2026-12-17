@@ -50,10 +50,10 @@ it("saves names by source, shows the device number, and discards cancelled edits
   const view = render(<Dashboard />);
   await view.findByRole("region", { name: "データの更新状況" });
   fireEvent.click(view.getByRole("button", { name: "編集モード" }));
-  fireEvent.click(view.getByRole("button", { name: "設定" }));
+  fireEvent.click(view.getByRole("button", { name: "表示設定" }));
   fireEvent.change(view.getByRole("textbox", { name: "device の表示名" }), { target: { value: "  Greenhouse  " } });
   fireEvent.click(view.getByRole("button", { name: "キャンセル" }));
-  fireEvent.click(view.getByRole("button", { name: "設定" }));
+  fireEvent.click(view.getByRole("button", { name: "表示設定" }));
   expect(view.getByRole("textbox", { name: "device の表示名" })).toHaveValue("");
   fireEvent.change(view.getByRole("textbox", { name: "device の表示名" }), { target: { value: "  Greenhouse  " } });
   fireEvent.click(view.getByRole("button", { name: "保存" }));
@@ -72,7 +72,7 @@ it("saves names by source, shows the device number, and discards cancelled edits
     expect(within(updatedList).getByText("Second location (device)")).toBeInTheDocument();
   });
   fireEvent.change(view.getByRole("combobox", { name: "表示期間：" }), { target: { value: "last7d" } });
-  fireEvent.click(view.getByRole("button", { name: "設定" }));
+  fireEvent.click(view.getByRole("button", { name: "表示設定" }));
   expect(view.getByRole("textbox", { name: "device の表示名" })).toHaveValue("Second location");
 });
 
@@ -107,7 +107,7 @@ it("persists hidden sensors and removes them from dashboard views without deleti
   expect(view.getAllByTestId("chart")[0]).toHaveTextContent("active");
   expect(view.getAllByTestId("chart")[0]).toHaveTextContent("retired");
 
-  fireEvent.click(view.getByRole("button", { name: "設定" }));
+  fireEvent.click(view.getByRole("button", { name: "表示設定" }));
   const retiredVisibility = view.getByRole("checkbox", { name: "retired を表示" });
   expect(retiredVisibility).toBeChecked();
   fireEvent.click(retiredVisibility);
@@ -127,7 +127,7 @@ it("persists hidden sensors and removes them from dashboard views without deleti
   expect(table).toHaveTextContent("active");
   expect(table).not.toHaveTextContent("retired");
 
-  fireEvent.click(view.getByRole("button", { name: "設定" }));
+  fireEvent.click(view.getByRole("button", { name: "表示設定" }));
   fireEvent.click(view.getByRole("checkbox", { name: "active を表示" }));
   fireEvent.click(view.getByRole("button", { name: "保存" }));
   expect(await view.findByText("表示中のセンサーがありません")).toBeInTheDocument();

@@ -66,6 +66,167 @@ function proxyFixture() {
   return { registry, data, properties, claims, services, call, context };
 }
 
+const BROWSER_ONE = '00000000-0000-4000-8000-000000000001';
+const BROWSER_TWO = '00000000-0000-4000-8000-000000000002';
+const FID_ONE = 'c' + '1'.repeat(21);
+const FID_TWO = 'c' + '2'.repeat(21);
+
+function batteryFixture(schema, header, rows) {
+  const fixture = proxyFixture();
+  const { registry, data, properties, services, context, call } = fixture;
+  registry.sources[1][5] = schema;
+  data.measurements = [['preamble'], header, ...rows];
+  properties.BATTERY_PUSH_PROJECT_ID = 'synthetic-project';
+  services.PropertiesService.getScriptProperties = () => ({
+    getProperty: (key) => properties[key] ?? null,
+    getProperties: () => ({ ...properties }),
+    setProperty: (key, value) => { properties[key] = value; },
+    deleteProperty: (key) => { delete properties[key]; },
+  });
+  context.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
+  context.Utilities = { getUuid: () => crypto.randomUUID() };
+  context.ScriptApp = { getOAuthToken: () => 'synthetic-oauth-token' };
+  const push = { sent: [], failing: new Set(), expired: new Set() };
+  const verify = context.UrlFetchApp.fetch;
+  context.UrlFetchApp.fetch = (url, options) => {
+    if (!url.startsWith('https://fcm.googleapis.com/')) return verify(url, options);
+    assert.equal(url, 'https://fcm.googleapis.com/v1/projects/synthetic-project/messages:send');
+    assert.equal(options.headers.Authorization, 'Bearer synthetic-oauth-token');
+    const { message } = JSON.parse(options.payload);
+    if (push.expired.has(message.fid)) {
+      return { getResponseCode: () => 404, getContentText: () => '{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}' };
+    }
+    if (push.failing.has(message.fid)) return { getResponseCode: () => 503 };
+    push.sent.push(message);
+    return { getResponseCode: () => 200 };
+  };
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'battery_notifications.gs'), 'utf8'), context);
+  return {
+    ...fixture, push,
+    read: () => call({ action: 'batteryNotifications', sourceId: 'allowed' }),
+    warnings: () => call({ action: 'batteryWarnings', sourceId: 'allowed' }),
+    save: (threshold, unit = 'V', extra = {}) => call({
+      action: 'saveBatteryNotification', sourceId: 'allowed', deviceId: 'device-1', unit, threshold, ...extra,
+    }),
+    register: (browserId = BROWSER_ONE, installationId = FID_ONE, extra = {}) => call({
+      action: 'registerBatteryPush', sourceId: 'allowed', browserId, installationId, ...extra,
+    }),
+    stop: (browserId = BROWSER_ONE) => call({ action: 'unregisterBatteryPush', sourceId: 'allowed', browserId }),
+    testPush: (browserId = BROWSER_ONE) => call({ action: 'testBatteryPush', sourceId: 'allowed', browserId }),
+    check: () => context.processBatteryNotifications(),
+  };
+}
+
+test('personal notifications use each source battery metric rather than chart filters or unrelated battery columns', () => {
+  const at = '2026-01-02 09:00:00';
+  const cases = [
+    ['m5stack', ['Date', 'SerialNumber', 'Date from M5Stack', 'Battery(V)'],
+      [at, 'device-1', at, 4.83], 'V', 4.83],
+    ['m5stack', ['Date', 'SerialNumber', 'Firmware', 'Battery(V)', 'Core2 Battery(V)'],
+      [at, 'device-1', '1.0', 5.064, 4.117], 'V', 5.064],
+    ['pc-serial', ['Date', 'SerialNumber', 'Battery(V)'], [at, 'device-1', 3.31], 'V', 3.31],
+    ['mechatrax', ['Date', 'SerialNumber', 'Battery残量（%）', 'Battery_voltage(mV)'],
+      [at, 'device-1', 12, 6450], '%', 12],
+    ['mechatrax', ['Date', 'SerialNumber', 'Battery_voltage(mV)'], [at, 'device-1', 6450], 'V', 6.45],
+    ['remote-ftp', ['date', 'addr', 'number', 'battery1[V]', 'battery2[V]'],
+      [`${at}+09:00`, 'device-1', 1, 3.2, 2.48], 'V', 2.48],
+  ];
+  for (const [schema, header, row, unit, value] of cases) {
+    const older = ['2026-01-01 09:00:00', ...row.slice(1, -1), 0];
+    const { read, save, check, warnings, register, push } = batteryFixture(schema, header, [row, older]);
+    const result = read();
+    assert.equal(result.unit, unit, schema);
+    assert.deepEqual(result.devices, [{
+      deviceId: 'device-1', measuredAt: '2026-01-02T00:00:00.000Z', value, subscription: null,
+    }], schema);
+    assert.equal(save(value, unit).ok, true, schema);
+    assert.deepEqual(warnings().warnings, [], 'equality is not low: ' + schema);
+    assert.equal(save(value + 0.2, unit).ok, true, schema);
+    assert.deepEqual(warnings().warnings, [{
+      deviceId: 'device-1', measuredAt: '2026-01-02T00:00:00.000Z', value, unit, threshold: value + 0.2,
+    }], schema);
+    check();
+    assert.equal(push.sent.length, 0, 'screen warning does not require opting into push: ' + schema);
+    assert.equal(register().ok, true, schema);
+    check();
+    assert.equal(push.sent.length, 1, schema);
+    assert.deepEqual(push.sent[0].data, { browserId: BROWSER_ONE, kind: 'low' }, schema);
+  }
+});
+
+test('battery pushes retry only failed browsers and recover only on a valid measurement', () => {
+  const { check, data, push, read, register, stop, save } = batteryFixture('m5stack',
+    ['Date', 'SerialNumber', 'Battery(V)'], [['2026-01-02 09:00:00', 'device-1', 4.2]]);
+  assert.equal(save(4.5).ok, true);
+  assert.equal(register().ok, true);
+  assert.equal(register(BROWSER_TWO, FID_TWO).ok, true);
+  push.failing.add(FID_TWO);
+  assert.throws(check, /Battery notification failures: 1/);
+  assert.equal(read().devices[0].subscription.failed, true);
+  assert.deepEqual(push.sent.map(({ fid }) => fid), [FID_ONE]);
+  push.failing.clear();
+  check();
+  assert.deepEqual(push.sent.map(({ fid }) => fid), [FID_ONE, FID_TWO]);
+  assert.equal(read().devices[0].subscription.failed, false);
+  assert(read().devices[0].subscription.lastSentAt);
+  for (const [time, value] of [['09:01:00', 4.1], ['09:02:00', '']]) {
+    data.measurements.push([`2026-01-02 ${time}`, 'device-1', value]);
+    check();
+    assert.equal(push.sent.length, 2);
+  }
+  data.measurements.push(['2026-01-02 09:03:00', 'device-1', 4.5]);
+  check();
+  check();
+  assert.equal(push.sent.length, 4);
+  assert(push.sent.slice(2).every((message) => message.data.kind === 'recovered'));
+  assert.equal(stop(BROWSER_TWO).enabled, false);
+  assert.equal(save(null).ok, true);
+  data.measurements.push(['2026-01-02 09:04:00', 'device-1', 4]);
+  check();
+  assert.equal(push.sent.length, 4);
+  assert.equal(read().devices[0].subscription, null);
+});
+
+test('push registrations and tests are account-scoped and delivery stops when access is revoked', () => {
+  const { check, claims, push, read, register, testPush, registry, save, warnings } = batteryFixture('m5stack',
+    ['Date', 'SerialNumber', 'Battery(V)'], [['2026-01-02 09:00:00', 'device-1', 4.2]]);
+  const forgedRecipient = { email: 'third-party@example.test' };
+  assert.equal(save(4.5, 'V', { sourceId: 'denied' }).ok, false);
+  assert.equal(save(4.5, 'V', { deviceId: 'unknown' }).ok, false);
+  assert.equal(save(4.5, '%').ok, false);
+  assert.equal(save(4.5, 'V', forgedRecipient).ok, true);
+  assert.equal(register(BROWSER_ONE, FID_ONE, forgedRecipient).enabled, true);
+  claims.email = 'other@example.test';
+  assert.equal(read().devices[0].subscription, null);
+  assert.equal(testPush().error, 'notification_invalid_browser');
+  claims.email = 'viewer@example.test';
+  assert.equal(testPush().sent, true);
+  assert.equal(testPush().error, 'notification_test_limit');
+  registry.acl.splice(1, 1);
+  check();
+  assert.equal(push.sent.length, 1);
+  assert.equal(read().ok, false);
+  assert.equal(warnings().ok, false);
+  registry.acl.push(['viewer@example.test', 'allowed']);
+  check();
+  assert.equal(push.sent.length, 2);
+  assert.deepEqual(push.sent.map(({ fid, data }) => [fid, data]), [
+    [FID_ONE, { browserId: BROWSER_ONE, kind: 'test' }],
+    [FID_ONE, { browserId: BROWSER_ONE, kind: 'low' }],
+  ]);
+});
+
+test('an expired FCM registration is removed without discarding the screen warning', () => {
+  const { check, push, register, save, testPush, warnings } = batteryFixture('pc-serial',
+    ['Date', 'SerialNumber', 'Battery(V)'], [['2026-01-02 09:00:00', 'device-1', 3]]);
+  assert.equal(save(3.2).ok, true);
+  assert.equal(register().enabled, true);
+  push.expired.add(FID_ONE);
+  check();
+  assert.equal(testPush().error, 'notification_invalid_browser');
+  assert.equal(warnings().warnings[0].value, 3);
+});
+
 test('source permission does not grant arbitrary tabs in its spreadsheet', () => {
   const { call } = proxyFixture();
   assert.equal(call({ sourceId: 'denied' }).ok, false);

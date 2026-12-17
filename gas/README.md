@@ -19,6 +19,7 @@ Script Properties: `INGEST_TOKEN`（必須）、`M5_TARGET_SHEET` / `MX_TARGET_S
 | --- | --- |
 | `admin_api.gs` | 管理画面からの読み書き API（ID トークン検証 + `ADMIN_ALLOWED_EMAILS` チェック） |
 | `read_proxy.gs` | Registry・データの閲覧 API。Firebase では全ソースで使用 |
+| `battery_notifications.gs` | 閲覧 Proxy に追加する個人向けバッテリー通知。購読を保存し、4 種類の機器の電池データを定期判定 |
 | `firebase_auth.gs` | Firebase 認証を使う場合、管理・閲覧の両プロジェクトに追加する検証ヘルパ |
 
 管理 API と閲覧 API は **別々の GAS プロジェクト**に配置する。
@@ -27,6 +28,11 @@ Script Properties: `INGEST_TOKEN`（必須）、`M5_TARGET_SHEET` / `MX_TARGET_S
 Script Properties: Google Identity Services 認証では両 API に `GOOGLE_OAUTH_CLIENT_ID`（必須）、
 スタンドアロン時は `REGISTRY_SPREADSHEET_ID`（必須）。
 管理 API には `ADMIN_ALLOWED_EMAILS` も登録し、対象者を Registry の `users` でも有効な `admin` にする。
+
+個人向けの警告表示には `battery_notifications.gs` を追加する。Web プッシュを有効にする場合は、
+閲覧 Proxy に `BATTERY_PUSH_PROJECT_ID` と FCM の OAuth スコープを設定し、同じ実行アカウントで
+`processBatteryNotifications` の時間トリガーを作成する。個人宛てのメールは送信しない。
+[手順](../docs/04_gas_setup.md#b-5-個人向けバッテリー通知を有効にする任意)を参照。
 
 ### Firebase Authentication（任意）
 

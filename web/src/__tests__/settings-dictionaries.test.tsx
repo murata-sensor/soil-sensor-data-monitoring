@@ -186,7 +186,7 @@ describe("dashboard dictionaries with identifiers matching inherited object keys
     expect(chart.mock.calls.at(-1)?.[0].data.datasets[0]).toMatchObject({
       label: deviceId, borderColor: DEFAULT_THEME.chartColors[0],
     });
-    fireEvent.click(view.getByRole("button", { name: "設定" }));
+    fireEvent.click(view.getByRole("button", { name: "表示設定" }));
     const colorSection = view.getByRole("heading", { name: "デバイス線色" }).closest("section")!;
     expect(colorSection.querySelector('input[type="color"]')).toHaveValue("#0ea5e9");
     expect(within(colorSection).queryByRole("button")).not.toBeInTheDocument();
@@ -219,7 +219,7 @@ describe("dashboard dictionaries with identifiers matching inherited object keys
   it("copies an actually saved axis setting when an earlier panel has an inherited key", async () => {
     const panels = [{ ...basePanel, id: "toString" }, { ...basePanel, id: "synthetic-second", title: "Second chart" }];
     const view = await dashboard({ panelSettings: { "synthetic-second": { yMin: 12 } } }, panels);
-    fireEvent.click(view.getByRole("button", { name: "設定" }));
+    fireEvent.click(view.getByRole("button", { name: "表示設定" }));
     fireEvent.click(view.getByRole("button", { name: "Y軸" }));
     fireEvent.click(view.getByRole("button", { name: "一括適用" }));
     fireEvent.click(view.getByRole("button", { name: "保存" }));
@@ -228,7 +228,7 @@ describe("dashboard dictionaries with identifiers matching inherited object keys
 
   it("persists batch axis settings for a panel named __proto__", async () => {
     const view = await dashboard({}, [{ ...basePanel, id: "__proto__" }]);
-    fireEvent.click(view.getByRole("button", { name: "設定" }));
+    fireEvent.click(view.getByRole("button", { name: "表示設定" }));
     fireEvent.click(view.getByRole("button", { name: "Y軸" }));
     const batch = view.getByRole("heading", { name: "一括Y軸設定（メトリック別）" }).closest("section")!;
     fireEvent.change(within(batch).getAllByRole("spinbutton")[0], { target: { value: "12" } });

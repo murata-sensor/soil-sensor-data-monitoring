@@ -89,6 +89,7 @@ export interface RegistryData {
   acl: AclRow[];
   theme: Theme | null;
   layouts: LayoutConfig[];
+  batteryMonitoring?: boolean;
 }
 
 /**
@@ -117,6 +118,7 @@ async function loadRegistryViaProxy(idToken: string): Promise<RegistryData> {
     acl?: string[][];
     theme?: string[][];
     layouts?: string[][];
+    batteryMonitoring?: boolean;
   };
   if (!json.ok) {
     if (json.error === "user_not_registered") {
@@ -130,6 +132,7 @@ async function loadRegistryViaProxy(idToken: string): Promise<RegistryData> {
     acl: parseAcl(toObjects<Record<string, string>>(json.acl ?? [])),
     theme: parseTheme(json.theme ?? []),
     layouts: parseLayouts(json.layouts ?? []),
+    batteryMonitoring: json.batteryMonitoring === true,
   };
 }
 
