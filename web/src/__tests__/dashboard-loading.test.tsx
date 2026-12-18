@@ -157,7 +157,7 @@ describe("dashboard loading without redundant source reads", () => {
     await settled();
 
     expect(screen.getByRole("link", { name: "利用者マニュアル (PDF)" })
-      .getAttribute("href")).toMatch(/docs\/07_user_guide\.pdf$/);
+      .getAttribute("href")).toMatch(/docs\/user_guide\.pdf$/);
     expect(screen.container.firstElementChild).toHaveClass("view-mode");
     expect(screen.getByRole("button", { name: "編集モード" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "表示設定" }));
