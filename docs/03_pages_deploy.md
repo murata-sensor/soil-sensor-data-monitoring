@@ -36,7 +36,7 @@ Firebase を使う場合は、この表に加えて [次節の Firebase 用変�
 
 ### Web プッシュ（任意）
 
-個人向けバッテリー通知で Web プッシュを使う場合は、[Firebase の Web アプリと公開 VAPID 鍵](https://firebase.google.com/docs/cloud-messaging/web/get-started)を用意し、次の Variables を登録します。
+個人向け測定値通知（バッテリー・VWC・Bulk EC）で Web プッシュを使う場合は、[Firebase の Web アプリと公開 VAPID 鍵](https://firebase.google.com/docs/cloud-messaging/web/get-started)を用意し、次の Variables を登録します。
 Google ログインが従来方式でも、認証方式を Firebase に切り替える必要はありません。公開先には HTTPS が必要です。
 
 | Name | 値 |

@@ -19,7 +19,7 @@ Script Properties: `INGEST_TOKEN`（必須）、`M5_TARGET_SHEET` / `MX_TARGET_S
 | --- | --- |
 | `admin_api.gs` | 管理画面からの読み書き API（ID トークン検証 + `ADMIN_ALLOWED_EMAILS` チェック） |
 | `read_proxy.gs` | Registry・データの閲覧 API。Firebase では全ソースで使用 |
-| `battery_notifications.gs` | 閲覧 Proxy に追加する個人向けバッテリー通知。購読を保存し、4 種類の機器の電池データを定期判定 |
+| `battery_notifications.gs` | 閲覧 Proxy に追加する個人向け通知。購読を保存し、電池・VWC・Bulk EC を定期判定 |
 | `firebase_auth.gs` | Firebase 認証を使う場合、管理・閲覧の両プロジェクトに追加する検証ヘルパ |
 
 管理 API と閲覧 API は **別々の GAS プロジェクト**に配置する。

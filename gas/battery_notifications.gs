@@ -1,5 +1,5 @@
 /**
- * Personal battery alerts. Deploy with read_proxy.gs and install a
+ * Personal battery and soil alerts. Deploy with read_proxy.gs and install a
  * time-driven trigger for processBatteryNotifications in the same project.
  */
 const BATTERY_SUBSCRIPTION_PREFIX = 'battery-subscription:';
@@ -8,6 +8,35 @@ const BATTERY_SOURCE_STATE_PREFIX = 'battery-source-state:';
 const BATTERY_PUSH_PREFIX = 'battery-push:';
 const BATTERY_MAX_BROWSERS = 10;
 const BATTERY_TEST_INTERVAL_MS = 60 * 1000;
+const SOIL_NOTIFICATION_CONDITIONS = [
+  'vwc-low', 'vwc-high', 'ec-low', 'ec-high',
+  'vwc-coco-low', 'vwc-coco-high', 'vwc-rock-low', 'vwc-rock-high',
+  'ec-pore-low', 'ec-pore-high', 'ec-pore-coco-low', 'ec-pore-coco-high',
+  'temperature-low', 'temperature-high',
+];
+
+function _notificationPrefixes(scope, condition) {
+  const suffix = condition ? 'soil:' + condition + ':' + scope : scope;
+  return {
+    prefix: BATTERY_SUBSCRIPTION_PREFIX + suffix,
+    sourceKey: BATTERY_SOURCE_RULE_PREFIX + suffix,
+    statePrefix: BATTERY_SOURCE_STATE_PREFIX + suffix,
+  };
+}
+
+function _notificationOutside(value, threshold, condition) {
+  return condition?.endsWith('-high') ? value > threshold : value < threshold;
+}
+
+function _notificationMetric(condition) {
+  return condition ? condition.replace(/-(?:low|high)$/, '') : 'battery';
+}
+
+function _notificationUnit(metric) {
+  if (metric === 'vwc' || metric.startsWith('vwc-')) return '%';
+  if (metric === 'ec' || metric.startsWith('ec-')) return 'dS/m';
+  return metric === 'temperature' ? '°C' : undefined;
+}
 
 function _batteryScope(email, sourceId) {
   return encodeURIComponent(email) + ':' + encodeURIComponent(_proxyNormalizeSourceId(sourceId)) + ':';
@@ -57,7 +86,8 @@ function _batteryColumns(schema, headers) {
 function _batteryValue(cell, columns) {
   const raw = typeof cell === 'number' || (typeof cell === 'string' && cell.trim()) ? Number(cell) : NaN;
   const value = raw / columns.divisor;
-  return Number.isFinite(value) && value >= 0 && (columns.unit !== '%' || value <= 100) ? value : null;
+  return Number.isFinite(value) && (columns.allowNegative || value >= 0)
+    && (columns.unit !== '%' || value <= 100) ? value : null;
 }
 
 function _batteryReadings(src) {
@@ -68,24 +98,56 @@ function _batteryReadings(src) {
   const last = sheet.getLastRow();
   const headers = last < headerRow ? [] : sheet.getRange(headerRow, 1, 1, sheet.getLastColumn())
     .getValues()[0].map(_proxyHeaderName);
-  const columns = _batteryColumns(src.schemaType, headers);
-  const devices = new Map();
+  const battery = _batteryColumns(src.schemaType, headers);
+  const ftp = src.schemaType === 'remote-ftp';
+  const metrics = {
+    battery: { index: battery.battery, unit: battery.unit, divisor: battery.divisor,
+      suggestedThreshold: battery.suggestedThreshold },
+    vwc: { names: ftp ? ['vwc', 'vwc[%]'] : ['VWC(%)'], unit: '%', divisor: 1 },
+    ec: { names: ftp ? ['bulk_ec', 'bulk_ec[dS/m]'] : ['EC bulk(dS/m)'], unit: 'dS/m', divisor: 1 },
+    'vwc-coco': { names: ftp ? ['vwc_coco', 'vwc_coco[%]'] : ['VWC Coconut Peat(%)', 'VWC_coco(%)'],
+      unit: '%', divisor: 1 },
+    'vwc-rock': { names: ftp ? ['vwc_rock', 'vwc_rock[%]'] : ['VWC Rock Wool(%)', 'VWC_rock(%)'],
+      unit: '%', divisor: 1 },
+    'ec-pore': { names: ftp ? ['pore_ec', 'pore_ec[dS/m]'] : ['EC pore(dS/m)', 'EC_pore(dS/m)'],
+      unit: 'dS/m', divisor: 1 },
+    'ec-pore-coco': { names: ftp ? ['pore_ec_coco', 'pore_ec_coco[dS/m]'] : ['EC pore Coco(dS/m)', 'EC_porecoco(dS/m)'],
+      unit: 'dS/m', divisor: 1 },
+    temperature: { names: ftp ? ['soil_temp', 'soil_temp[℃]'] : ['Temperature(degC)'],
+      unit: '°C', divisor: 1, allowNegative: true },
+  };
+  for (const [metric, columns] of Object.entries(metrics)) {
+    if (metric === 'battery') continue;
+    columns.index = headers.findIndex((name) => columns.names.includes(name));
+    columns.suggestedThreshold = null;
+  }
+  for (const columns of Object.values(metrics)) {
+    columns.devices = new Map();
+    columns.available = !headers.length || columns.index >= 0;
+  }
   if (headers.length) {
-    const indices = [columns.date, columns.device, columns.battery];
+    const active = Object.values(metrics).filter((columns) => columns.available);
+    const indices = [battery.date, battery.device, ...active.map((columns) => columns.index)];
     const first = Math.min(...indices);
-    if (first < 0) throw new Error('Battery measurement columns not found');
+    if (first < 0) throw new Error('Notification timestamp or device column not found');
     const tz = String(src.tz || 'Asia/Tokyo').trim();
     const rows = last === headerRow ? [] : sheet
       .getRange(headerRow + 1, first + 1, last - headerRow, Math.max(...indices) - first + 1).getValues();
+    const latest = new Map();
     for (const row of rows) {
-      const deviceId = String(row[columns.device - first] ?? '').trim();
+      const deviceId = String(row[battery.device - first] ?? '').trim();
       if (!deviceId) continue;
-      const time = _batteryTimestamp(row[columns.date - first], tz);
-      if (!Number.isFinite(time) || time < (devices.get(deviceId)?.time ?? -Infinity)) continue;
-      devices.set(deviceId, { time, value: _batteryValue(row[columns.battery - first], columns) });
+      const time = _batteryTimestamp(row[battery.date - first], tz);
+      if (!Number.isFinite(time) || time < (latest.get(deviceId)?.time ?? -Infinity)) continue;
+      latest.set(deviceId, { time, row });
+    }
+    for (const [deviceId, { time, row }] of latest) {
+      for (const columns of Object.values(metrics)) {
+        columns.devices.set(deviceId, { time, value: columns.available ? _batteryValue(row[columns.index - first], columns) : null });
+      }
     }
   }
-  return { unit: columns.unit, suggestedThreshold: columns.suggestedThreshold, devices };
+  return metrics;
 }
 
 function _batteryPublicDelivery(state) {
@@ -118,30 +180,51 @@ function _batterySavedSettings(entries, prefix) {
 function _handleBatteryNotification(ss, email, src, body) {
   const properties = PropertiesService.getScriptProperties();
   const scope = _batteryScope(email, src.sourceId);
-  const prefix = BATTERY_SUBSCRIPTION_PREFIX + scope;
-  const sourceKey = BATTERY_SOURCE_RULE_PREFIX + scope;
-  const statePrefix = BATTERY_SOURCE_STATE_PREFIX + scope;
+  const { condition } = body;
+  if (condition !== undefined && !SOIL_NOTIFICATION_CONDITIONS.includes(condition)) {
+    return { ok: false, error: 'notification_invalid_condition' };
+  }
+  const { prefix, sourceKey, statePrefix } = _notificationPrefixes(scope, condition);
 
-  if (body.action === 'batteryWarnings' || body.action === 'batteryNotifications') {
+  if (body.action === 'batteryWarnings') {
     const entries = properties.getProperties();
-    const saved = _batterySavedSettings(entries, prefix);
-    const defaultRule = entries[sourceKey] ? JSON.parse(entries[sourceKey]) : null;
-    if (body.action === 'batteryWarnings' && !saved.size && !defaultRule) return { ok: true, warnings: [] };
-    const readings = _batteryReadings(src);
-    if (body.action === 'batteryWarnings') {
-      const warnings = [];
+    const warnings = [];
+    let metrics;
+    for (const ruleCondition of [undefined, ...SOIL_NOTIFICATION_CONDITIONS]) {
+      const keys = _notificationPrefixes(scope, ruleCondition);
+      const saved = _batterySavedSettings(entries, keys.prefix);
+      const defaultRule = entries[keys.sourceKey] ? JSON.parse(entries[keys.sourceKey]) : null;
+      if (!saved.size && !defaultRule) continue;
+      if (!metrics) metrics = _batteryReadings(src);
+      const readings = metrics[_notificationMetric(ruleCondition)];
       for (const [deviceId, reading] of readings.devices) {
         const setting = saved.get(deviceId) ?? defaultRule;
-        if (reading.value !== null && setting?.unit === readings.unit && reading.value < setting.threshold) {
+        if (reading.value !== null && setting?.unit === readings.unit
+            && _notificationOutside(reading.value, setting.threshold, ruleCondition)) {
           warnings.push({ deviceId, value: reading.value, unit: setting.unit, threshold: setting.threshold,
+            ...(ruleCondition ? { condition: ruleCondition } : {}),
             measuredAt: new Date(reading.time).toISOString() });
         }
       }
-      return { ok: true, warnings };
     }
+    return { ok: true, warnings };
+  }
+
+  if (body.action === 'batteryNotifications') {
+    const entries = properties.getProperties();
+    const saved = _batterySavedSettings(entries, prefix);
+    const defaultRule = entries[sourceKey] ? JSON.parse(entries[sourceKey]) : null;
+    const metrics = _batteryReadings(src);
+    const readings = metrics[_notificationMetric(condition)];
     const ids = [...new Set([...readings.devices.keys(), ...saved.keys()])].sort();
     return {
       ok: true, unit: readings.unit, suggestedThreshold: readings.suggestedThreshold,
+      available: readings.available,
+      conditions: SOIL_NOTIFICATION_CONDITIONS.filter((item) => {
+        const keys = _notificationPrefixes(scope, item);
+        return metrics[_notificationMetric(item)].available || Boolean(entries[keys.sourceKey])
+          || Object.keys(entries).some((entry) => entry.startsWith(keys.prefix));
+      }),
       defaultRule: defaultRule ? { unit: defaultRule.unit, threshold: defaultRule.threshold } : null,
       pushAvailable: Boolean(_batteryPushProject(properties)),
       devices: ids.map((deviceId) => {
@@ -180,12 +263,18 @@ function _handleBatteryNotification(ss, email, src, body) {
       }
       return { ok: true, subscription: null };
     }
-    if (typeof threshold !== 'number' || !Number.isFinite(threshold) || threshold <= 0
-        || !['V', '%'].includes(unit) || (unit === '%' && threshold > 100)) {
+    const metric = _notificationMetric(condition);
+    const expectedUnit = condition ? _notificationUnit(metric) : null;
+    if (condition && unit !== expectedUnit) return { ok: false, error: 'notification_unit_changed' };
+    if (typeof threshold !== 'number' || !Number.isFinite(threshold)
+        || (condition ? (metric !== 'temperature' && threshold < 0) : threshold <= 0)
+        || (!condition && !['V', '%'].includes(unit))
+        || (unit === '%' && threshold > 100)) {
       return { ok: false, error: 'notification_invalid_threshold' };
     }
     const currentSource = _proxyFindSource(ss, src.sourceId, sourceRows);
-    const readings = _batteryReadings(currentSource);
+    const readings = _batteryReadings(currentSource)[_notificationMetric(condition)];
+    if (!readings.available) return { ok: false, error: 'notification_metric_unavailable' };
     if (unit !== readings.unit) return { ok: false, error: 'notification_unit_changed' };
     if (!allDevices && !readings.devices.has(deviceId)) return { ok: false, error: 'notification_unknown_device' };
     const raw = properties.getProperty(key);
@@ -195,6 +284,7 @@ function _handleBatteryNotification(ss, email, src, body) {
     }
     const subscription = {
       email, sourceId: _proxyNormalizeSourceId(src.sourceId), deviceId, threshold, unit,
+      ...(condition ? { condition } : {}),
       ...(allDevices ? { ruleId: Utilities.getUuid() } : {}),
     };
     properties.setProperty(key, JSON.stringify(subscription));
@@ -281,20 +371,22 @@ function processBatteryNotifications() {
         const src = _proxyFindSource(ss, sub.sourceId, sources);
         if (!src || !_proxyAuthorize(ss, sub.email, sub.sourceId, sources)) continue;
         if (!readingsBySource.has(sub.sourceId)) readingsBySource.set(sub.sourceId, _batteryReadings(src));
-        const { unit, devices } = readingsBySource.get(sub.sourceId);
+        const { unit, devices, available } = readingsBySource.get(sub.sourceId)[_notificationMetric(sub.condition)];
+        if (!available) continue;
         if (unit !== sub.unit) continue;
         if (!key.startsWith(BATTERY_SOURCE_RULE_PREFIX)) {
-          failed += _processBatteryReading(properties, project, browsers, devices.get(sub.deviceId), sub.threshold, key, sub);
+          failed += _processBatteryReading(properties, project, browsers, devices.get(sub.deviceId), sub, key, sub);
           continue;
         }
         const scope = _batteryScope(sub.email, sub.sourceId);
+        const { prefix, statePrefix } = _notificationPrefixes(scope, sub.condition);
         for (const [deviceId, reading] of devices) {
           try {
-            const suffix = scope + encodeURIComponent(deviceId);
-            if (Object.prototype.hasOwnProperty.call(entries, BATTERY_SUBSCRIPTION_PREFIX + suffix)) continue;
-            const stateKey = BATTERY_SOURCE_STATE_PREFIX + suffix;
+            const suffix = encodeURIComponent(deviceId);
+            if (Object.prototype.hasOwnProperty.call(entries, prefix + suffix)) continue;
+            const stateKey = statePrefix + suffix;
             const state = _batteryInheritedState(entries[stateKey], sub) ?? { ruleId: sub.ruleId };
-            failed += _processBatteryReading(properties, project, browsers, reading, sub.threshold, stateKey, state);
+            failed += _processBatteryReading(properties, project, browsers, reading, sub, stateKey, state);
           } catch {
             console.error('Could not process an inherited battery notification');
             failed += 1;
@@ -311,25 +403,28 @@ function processBatteryNotifications() {
   }
 }
 
-function _processBatteryReading(properties, project, browsers, reading, threshold, key, state) {
+function _processBatteryReading(properties, project, browsers, reading, rule, key, state) {
   if (!reading || reading.value === null) return 0;
   const measuredAt = new Date(reading.time).toISOString();
   if (state.lastPushMeasurementAt && measuredAt < state.lastPushMeasurementAt) return 0;
-  const low = reading.value < threshold;
+  const outside = _notificationOutside(reading.value, rule.threshold, rule.condition);
+  const kind = rule.condition
+    ? (outside ? rule.condition : rule.condition + '-recovered')
+    : (outside ? 'low' : 'recovered');
   const previouslyDelivered = state.pushedLowTo || [];
   const delivered = new Set(previouslyDelivered.filter((id) => browsers.has(id)));
   let failures = 0;
   let sent = false;
   for (const [id, browser] of browsers) {
-    if (delivered.has(id) === low) continue;
+    if (delivered.has(id) === outside) continue;
     try {
-      if (!_sendBatteryPush(project, browser, low ? 'low' : 'recovered')) {
+      if (!_sendBatteryPush(project, browser, kind)) {
         properties.deleteProperty(browser.key);
         browsers.delete(id);
         delivered.delete(id);
         continue;
       }
-      if (low) delivered.add(id);
+      if (outside) delivered.add(id);
       else delivered.delete(id);
       sent = true;
     } catch {

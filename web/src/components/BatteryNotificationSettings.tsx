@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  loadBatteryNotifications, saveBatteryNotification, type BatteryRule, type BatteryUnit,
+  isSoilCondition, loadBatteryNotifications, saveBatteryNotification, soilConditions,
+  type BatteryRule, type BatteryUnit, type SoilCondition,
 } from "../api/batteryNotifications";
 import type { SignedInUser } from "../auth/google";
 import { deviceDisplayName } from "../settings";
@@ -27,6 +28,8 @@ function displayTime(timestamp: string): string {
 export function BatteryNotificationSettings({ source, user, monitoringAvailable, deviceNames, onSaved, onClose }: Props) {
   const [loadedData, setData] = useState<Awaited<ReturnType<typeof loadBatteryNotifications>> | null>(null);
   const [deviceId, setDeviceId] = useState("");
+  const [condition, setCondition] = useState<SoilCondition>();
+  const [conditions, setConditions] = useState<SoilCondition[]>();
   const [threshold, setThreshold] = useState("");
   const [retry, setRetry] = useState(0);
   const [pending, setPending] = useState(false);
@@ -42,7 +45,8 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
   const effectiveRule = subscription ?? defaultRule;
   const delivery = subscription ?? device?.inheritedDelivery;
   const canEdit = allDevices ? defaultRule !== undefined : !!device;
-  const label = data?.unit === "%" ? "電池残量" : "電池電圧";
+  const label = condition ? soilConditions[condition].metric : data?.unit === "%" ? "電池残量" : "電池電圧";
+  const above = condition && soilConditions[condition].limit === "上限";
 
   useEffect(() => { heading.current?.focus(); }, []);
 
@@ -51,9 +55,10 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
     setNotice(null);
     if (!monitoringAvailable) return;
     const controller = new AbortController();
-    void loadBatteryNotifications(sourceId, idToken, controller.signal).then((result) => {
+    void loadBatteryNotifications(sourceId, idToken, controller.signal, condition).then((result) => {
       if (controller.signal.aborted) return;
       setData(result);
+      setConditions(result.conditions);
       const firstDevice = result.defaultRule === undefined ? result.devices[0] : undefined;
       setDeviceId(firstDevice?.deviceId ?? "");
       setThreshold(thresholdInput(firstDevice?.subscription ?? result.defaultRule, result.unit, result.suggestedThreshold));
@@ -63,7 +68,7 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
       }
     });
     return () => controller.abort();
-  }, [sourceId, idToken, retry, monitoringAvailable]);
+  }, [sourceId, idToken, retry, monitoringAvailable, condition]);
 
   const run = async (action: () => Promise<void>, success: string) => {
     setPending(true);
@@ -81,7 +86,7 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
   const save = async (value: number | null) => {
     if (!canEdit || !data) return;
     await run(async () => {
-      const saved = await saveBatteryNotification(sourceId, idToken, allDevices ? null : deviceId, data.unit, value);
+      const saved = await saveBatteryNotification(sourceId, idToken, allDevices ? null : deviceId, data.unit, value, condition);
       setData((current) => {
         if (!current) return current;
         if (allDevices) {
@@ -108,7 +113,9 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const value = Number(threshold);
-    if (!Number.isFinite(value) || value <= 0 || (data?.unit === "%" && value > 100)) {
+    if (!threshold.trim() || !Number.isFinite(value)
+        || (condition && !condition.startsWith("temperature-") ? value < 0 : !condition && value <= 0)
+        || (data?.unit === "%" && value > 100)) {
       setNotice({ type: "error", text: "有効なしきい値を入力してください。" });
       return;
     }
@@ -120,14 +127,30 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
       className="m-4 rounded-lg border border-slate-200 bg-white p-4 text-slate-800 shadow-sm print:hidden">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 id="battery-notification-heading" ref={heading} tabIndex={-1} className="font-semibold">
-          バッテリー通知設定：{source.displayName}
+          {conditions?.length ? "測定値の通知設定" : "バッテリー通知設定"}：{source.displayName}
         </h2>
         <button type="button" className="rounded border border-slate-300 px-3 py-1 text-sm" onClick={onClose}>閉じる</button>
       </div>
       <p className="mt-1 text-sm text-slate-600">
-        しきい値を下回った機器をダッシュボードに表示します。Web プッシュは有効にした端末にのみ届きます。
+        しきい値を{above ? "上回った" : "下回った"}機器をダッシュボードに表示します。Web プッシュは有効にした端末にのみ届きます。
         {source.schemaType === "remote-ftp" ? "FTP データの取り込み後、定期チェックで判定します。" : "受信済みのデータを定期チェックで判定します。"}
       </p>
+      {monitoringAvailable && !!conditions?.length && (
+        <label className="mt-3 block text-sm">
+          通知条件
+          <select className="ml-2 rounded border border-slate-300 px-2 py-1" value={condition ?? ""}
+            disabled={pending} onChange={(event) => {
+              const next = event.target.value;
+              setData(null);
+              setCondition(isSoilCondition(next) ? next : undefined);
+            }}>
+            <option value="">バッテリー（下限）</option>
+            {conditions.map((item) => (
+              <option key={item} value={item}>{soilConditions[item].metric}（{soilConditions[item].limit}）</option>
+            ))}
+          </select>
+        </label>
+      )}
       {data && canEdit && (
         <form className="mt-3 space-y-3" onSubmit={submit}>
           <label className="block text-sm">
@@ -168,9 +191,10 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
               max={data.unit === "%" ? 100 : undefined} required value={threshold} disabled={pending}
               onChange={(event) => setThreshold(event.target.value)} />
           </label>
-          {data.suggestedThreshold === null && (
+          {!condition && data.suggestedThreshold === null && (
             <p className="text-xs text-slate-600">機器の電源仕様に合わせて電圧を入力してください。残量％への換算は行いません。</p>
           )}
+          {!data.available && <p role="status" className="text-sm text-amber-800">このデータソースに対象の測定列がありません。</p>}
           {effectiveRule && effectiveRule.unit !== data.unit && (
             <p className="text-sm text-amber-800">測定の単位が変わりました。通知を再開するにはしきい値を保存し直してください。</p>
           )}
@@ -181,7 +205,7 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2">
-            <button type="submit" disabled={pending || (!allDevices && !device?.measuredAt)}
+            <button type="submit" disabled={pending || !data.available || (!allDevices && !device?.measuredAt)}
               className="rounded bg-sky-700 px-3 py-1.5 text-sm text-white disabled:opacity-50">
               {allDevices ? "共通のしきい値を保存" : "しきい値を保存"}
             </button>

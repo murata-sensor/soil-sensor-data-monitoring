@@ -309,6 +309,53 @@ describe("dashboard loading without redundant source reads", () => {
     expect(screen.getAllByRole("region", { name: "バッテリー警告" })).toHaveLength(1);
   });
 
+  it("saves a Bulk EC upper bound and shows the matching soil warning", async () => {
+    const { view, registry } = fixture();
+    registry.batteryMonitoring = true;
+    vi.spyOn(auth, "getValidIdToken").mockResolvedValue("refreshed-token");
+    vi.spyOn(browserPush, "watchBatteryPush").mockResolvedValue(() => {});
+    const requests: Record<string, unknown>[] = [];
+    const reading = { deviceId: "soil-01", value: 2.4, measuredAt: "2026-01-02T00:00:00Z" };
+    const conditions = ["vwc-low", "vwc-high", "ec-low", "ec-high", "temperature-low"];
+    let threshold: number | null = null;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, options: RequestInit) => {
+      const request = JSON.parse(String(options.body));
+      requests.push(request);
+      switch (request.action) {
+        case "batteryNotifications":
+          return Response.json({
+            ok: true, conditions, unit: request.condition === "ec-high" ? "dS/m"
+              : request.condition === "temperature-low" ? "°C" : "V",
+            suggestedThreshold: null, pushAvailable: false, defaultRule: null,
+            devices: [{ ...reading, subscription: null }],
+          });
+        case "batteryWarnings":
+          return Response.json({ ok: true, warnings: threshold === null ? []
+            : [{ ...reading, condition: "ec-high", unit: "dS/m", threshold }] });
+        case "saveBatteryNotification":
+          threshold = Number(request.threshold);
+          return Response.json({ ok: true, subscription: { unit: "dS/m", threshold, lastSentAt: null, failed: false } });
+        default:
+          throw new Error("Unexpected notification request");
+      }
+    }));
+
+    const screen = view();
+    await settled();
+    fireEvent.click(screen.getByRole("button", { name: "通知設定" }));
+    const panel = within(await screen.findByRole("region", { name: /^測定値の通知設定/ }));
+    fireEvent.change(panel.getByRole("combobox", { name: "通知条件" }), { target: { value: "ec-high" } });
+    fireEvent.change(await panel.findByRole("spinbutton", { name: "通知しきい値 (dS/m)" }), { target: { value: "2" } });
+    fireEvent.click(panel.getByRole("button", { name: "共通のしきい値を保存" }));
+    expect(await screen.findByRole("region", { name: "測定値の警告" }))
+      .toHaveTextContent(/soil-01.*Bulk EC 2\.4 dS\/m.*上限 2 dS\/m/);
+    expect(requests.find(({ action }) => action === "saveBatteryNotification")).toMatchObject({
+      condition: "ec-high", deviceId: null, threshold: 2, unit: "dS/m",
+    });
+    fireEvent.change(panel.getByRole("combobox", { name: "通知条件" }), { target: { value: "temperature-low" } });
+    expect(await panel.findByRole("spinbutton", { name: "通知しきい値 (°C)" })).toBeInTheDocument();
+  });
+
   it("explains synchronized chart times and missing measurement intervals", async () => {
     const { view, registry, data } = fixture();
     registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };

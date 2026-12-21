@@ -154,6 +154,93 @@ test('personal notifications use each source battery metric rather than chart fi
   }
 });
 
+test('soil bounds have independent overrides, warnings and push recovery', () => {
+  const { call, check, data, push, read, register, save, warnings } = batteryFixture('remote-ftp',
+    ['date', 'addr', 'battery2[V]', 'vwc[%]', 'bulk_ec[dS/m]'], [
+      ['2026-01-02 09:00:00', 'device-1', 3, 20, 2],
+      ['2026-01-02 09:00:00', 'device-2', 3, 19, 2.1],
+    ]);
+  assert.deepEqual(read().conditions, ['vwc-low', 'vwc-high', 'ec-low', 'ec-high']);
+  const saveCommon = (condition, threshold, unit) => save(threshold, unit, { condition, deviceId: null });
+  assert.equal(saveCommon('vwc-low', 101, '%').error, 'notification_invalid_threshold');
+  assert.equal(saveCommon('ec-high', -0.1, 'dS/m').error, 'notification_invalid_threshold');
+  assert.equal(saveCommon('ec-low', 0, 'dS/m').ok, true);
+  assert.equal(saveCommon('vwc-low', 20, '%').ok, true);
+  assert.equal(saveCommon('vwc-high', 35, '%').ok, true);
+  assert.equal(saveCommon('ec-high', 2, 'dS/m').ok, true);
+  assert.equal(save(2.2, 'dS/m', { condition: 'ec-high', deviceId: 'device-2' }).ok, true);
+  assert.equal(call({ action: 'batteryNotifications', sourceId: 'allowed', condition: 'ec-high' })
+    .devices[1].subscription.threshold, 2.2);
+  assert.deepEqual(warnings().warnings.map(({ deviceId, condition }) => [deviceId, condition]), [['device-2', 'vwc-low']]);
+  assert.equal(register().ok, true);
+  check();
+  check();
+  assert.deepEqual(push.sent.map(({ data: payload }) => payload.kind), ['vwc-low']);
+
+  data.measurements.push(['2026-01-02 10:00:00', 'device-2', 3, '', 2.3]);
+  data.measurements.push(['2026-01-02 10:00:00', 'device-1', 3, 36, 2]);
+  check();
+  assert.deepEqual(push.sent.map(({ data: payload }) => payload.kind), ['vwc-low', 'vwc-high', 'ec-high']);
+  data.measurements.push(['2026-01-02 11:00:00', 'device-2', 3, 20, 2.2]);
+  data.measurements.push(['2026-01-02 11:00:00', 'device-1', 3, 35, 2]);
+  check();
+  check();
+  assert.deepEqual(push.sent.slice(3).map(({ data: payload }) => payload), [
+    { browserId: BROWSER_ONE, kind: 'vwc-low-recovered' },
+    { browserId: BROWSER_ONE, kind: 'vwc-high-recovered' },
+    { browserId: BROWSER_ONE, kind: 'ec-high-recovered' },
+  ]);
+  assert.deepEqual(warnings().warnings, []);
+});
+
+test('soil notifications select the general VWC and bulk EC columns without requiring a battery column', () => {
+  const { call, read, save, warnings } = batteryFixture('mechatrax',
+    ['Date', 'SerialNumber', 'VWC（%）', 'VWC_coco(%)', 'EC bulk(dS/m)', 'EC_pore(dS/m)'],
+    [['2026-01-02 09:00:00', 'device-1', 30, 70, 0.6, 3]]);
+  assert.equal(read().available, false);
+  assert.equal(save(5, 'V').error, 'notification_metric_unavailable');
+  assert.equal(save(31, '%', { condition: 'vwc-low' }).ok, true);
+  assert.equal(save(1, 'dS/m', { condition: 'ec-high' }).ok, true);
+  assert.deepEqual(warnings().warnings.map(({ condition, value }) => [condition, value]), [['vwc-low', 30]]);
+  assert.equal(call({ action: 'batteryNotifications', sourceId: 'allowed', condition: 'ec-high' }).devices[0].value, 0.6);
+});
+
+test('all supported substrate, pore-water EC and soil temperature bounds notify and recover', () => {
+  const { check, data, push, read, register, save, warnings } = batteryFixture('m5stack',
+    ['Date', 'SerialNumber', 'Temperature(degC)', 'VWC Coconut Peat(%)', 'VWC Rock Wool(%)',
+      'EC pore(dS/m)', 'EC pore Coco(dS/m)'],
+    [['2026-01-02 09:00:00', 'device-1', -2, 20, 40, 1, 4],
+      ['2026-01-02 09:00:00', 'device-2', 34, '', '', '', '']]);
+  const conditions = [
+    ['vwc-coco-low', 25, '%'], ['vwc-rock-high', 35, '%'],
+    ['ec-pore-low', 1.5, 'dS/m'], ['ec-pore-coco-high', 3, 'dS/m'],
+    ['temperature-low', -1, '°C'], ['temperature-high', 30, '°C'],
+  ];
+  assert.deepEqual(read().conditions, [
+    'vwc-coco-low', 'vwc-coco-high', 'vwc-rock-low', 'vwc-rock-high',
+    'ec-pore-low', 'ec-pore-high', 'ec-pore-coco-low', 'ec-pore-coco-high',
+    'temperature-low', 'temperature-high',
+  ]);
+  for (const [condition, threshold, unit] of conditions) {
+    const deviceId = condition === 'temperature-high' ? 'device-2' : 'device-1';
+    assert.equal(save(threshold, unit, { condition, deviceId }).ok, true, condition);
+  }
+  assert.equal(save(-1, '%', { condition: 'vwc-coco-low' }).error, 'notification_invalid_threshold');
+  assert.equal(save(1, 'dS/m', { condition: 'temperature-low' }).error, 'notification_unit_changed');
+  assert.deepEqual(warnings().warnings.map(({ condition }) => condition), conditions.map(([condition]) => condition));
+  assert.equal(register().ok, true);
+  check();
+  assert.deepEqual(push.sent.map(({ data: payload }) => payload.kind).sort(),
+    conditions.map(([condition]) => condition).sort());
+
+  data.measurements.push(['2026-01-02 10:00:00', 'device-1', -1, 25, 35, 1.5, 3]);
+  data.measurements.push(['2026-01-02 10:00:00', 'device-2', 30, '', '', '', '']);
+  check();
+  assert.deepEqual(push.sent.slice(6).map(({ data: payload }) => payload.kind).sort(),
+    conditions.map(([condition]) => condition + '-recovered').sort());
+  assert.deepEqual(warnings().warnings, []);
+});
+
 test('battery pushes retry only failed browsers and recover only on a valid measurement', () => {
   const { check, data, push, read, register, stop, save } = batteryFixture('m5stack',
     ['Date', 'SerialNumber', 'Battery(V)'], [['2026-01-02 09:00:00', 'device-1', 4.2]]);

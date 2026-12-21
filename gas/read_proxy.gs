@@ -64,7 +64,9 @@ function _proxyDisplayValues(values, schemaType, isEvents) {
       '\u5916\u6c17\u6e29', '1h\u306e\u964d\u6c34\u91cf', '1h\u306e\u65e5\u7167\u6642\u9593',
       'locTemp', 'locPrec', 'locSun'],
     'remote-ftp': ['date', 'addr', 'number', 'battery1', 'battery1[V]', 'battery2', 'battery2[V]',
-      'bulk_ec', 'bulk_ec[dS/m]', 'vwc', 'vwc[%]', 'soil_temp', 'soil_temp[\u2103]',
+      'bulk_ec', 'bulk_ec[dS/m]', 'vwc', 'vwc[%]', 'vwc_coco', 'vwc_coco[%]',
+      'vwc_rock', 'vwc_rock[%]', 'pore_ec', 'pore_ec[dS/m]', 'pore_ec_coco',
+      'pore_ec_coco[dS/m]', 'soil_temp', 'soil_temp[\u2103]',
       'air_temp', 'air_tmp', 'air_tmp[\u2103]', 'air_temp[\u2103]',
       'precip_1h', 'precip_1h[mm]', 'sunshine_1h', 'sunshine_1h[h]'],
   };
@@ -113,7 +115,7 @@ function doPost(e) {
       try {
         return _proxyJson(_handleBatteryNotification(ss, email, src, body));
       } catch {
-        console.error('Battery notification request failed: ' + body.action);
+        console.error('Personal notification request failed: ' + body.action);
         return _proxyJson({ ok: false, error: 'notification_request_failed' });
       }
     }

@@ -45,19 +45,48 @@ export async function clearBatteryPushBinding(): Promise<boolean> {
   return typeof caches !== "undefined" && await caches.delete(CACHE_NAME);
 }
 
+const pushMessages = new Map([
+  ["low", "電池がしきい値を下回った機器があります。ダッシュボードで確認してください。"],
+  ["recovered", "機器の電池がしきい値以上に戻りました。"],
+  ["test", "この端末で測定値の通知を受け取れます。"],
+  ["vwc-low", "VWC が下限を下回った機器があります。ダッシュボードで確認してください。"],
+  ["vwc-high", "VWC が上限を上回った機器があります。ダッシュボードで確認してください。"],
+  ["vwc-low-recovered", "機器の VWC が下限以上に戻りました。"],
+  ["vwc-high-recovered", "機器の VWC が上限以下に戻りました。"],
+  ["ec-low", "Bulk EC が下限を下回った機器があります。ダッシュボードで確認してください。"],
+  ["ec-high", "Bulk EC が上限を上回った機器があります。ダッシュボードで確認してください。"],
+  ["ec-low-recovered", "機器の Bulk EC が下限以上に戻りました。"],
+  ["ec-high-recovered", "機器の Bulk EC が上限以下に戻りました。"],
+  ["vwc-coco-low", "VWC（ココピート）が下限を下回った機器があります。"],
+  ["vwc-coco-high", "VWC（ココピート）が上限を上回った機器があります。"],
+  ["vwc-coco-low-recovered", "機器の VWC（ココピート）が下限以上に戻りました。"],
+  ["vwc-coco-high-recovered", "機器の VWC（ココピート）が上限以下に戻りました。"],
+  ["vwc-rock-low", "VWC（ロックウール）が下限を下回った機器があります。"],
+  ["vwc-rock-high", "VWC（ロックウール）が上限を上回った機器があります。"],
+  ["vwc-rock-low-recovered", "機器の VWC（ロックウール）が下限以上に戻りました。"],
+  ["vwc-rock-high-recovered", "機器の VWC（ロックウール）が上限以下に戻りました。"],
+  ["ec-pore-low", "EC（間隙水）が下限を下回った機器があります。"],
+  ["ec-pore-high", "EC（間隙水）が上限を上回った機器があります。"],
+  ["ec-pore-low-recovered", "機器の EC（間隙水）が下限以上に戻りました。"],
+  ["ec-pore-high-recovered", "機器の EC（間隙水）が上限以下に戻りました。"],
+  ["ec-pore-coco-low", "EC（ココピート間隙水）が下限を下回った機器があります。"],
+  ["ec-pore-coco-high", "EC（ココピート間隙水）が上限を上回った機器があります。"],
+  ["ec-pore-coco-low-recovered", "機器の EC（ココピート間隙水）が下限以上に戻りました。"],
+  ["ec-pore-coco-high-recovered", "機器の EC（ココピート間隙水）が上限以下に戻りました。"],
+  ["temperature-low", "土壌温度が下限を下回った機器があります。"],
+  ["temperature-high", "土壌温度が上限を上回った機器があります。"],
+  ["temperature-low-recovered", "機器の土壌温度が下限以上に戻りました。"],
+  ["temperature-high-recovered", "機器の土壌温度が上限以下に戻りました。"],
+]);
+
 export async function showBatteryPush(
   registration: Pick<ServiceWorkerRegistration, "showNotification">, data: Record<string, string> | undefined, tag?: string,
   email?: string,
 ): Promise<boolean> {
   const binding = await readBatteryPushBinding();
   if (!binding || binding.browserId !== data?.browserId || (email && email !== binding.email)) return false;
-  const message = {
-    low: "電池がしきい値を下回った機器があります。ダッシュボードで確認してください。",
-    recovered: "機器の電池がしきい値以上に戻りました。",
-    test: "この端末でバッテリー通知を受け取れます。",
-  };
-  const kind = data.kind;
-  if (kind !== "low" && kind !== "recovered" && kind !== "test") return false;
-  await registration.showNotification("Soil Sensor Monitor", { body: message[kind], tag });
+  const message = pushMessages.get(data.kind);
+  if (!message) return false;
+  await registration.showNotification("Soil Sensor Monitor", { body: message, tag });
   return true;
 }

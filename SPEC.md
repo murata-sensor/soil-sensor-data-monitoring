@@ -519,25 +519,26 @@ GAS トリガー（`gas/alert_mailer.gs`）が `alerts` シートを監視し、
 - オプションとして SMTP 直接送信にも対応（`ALERT_SMTP_*` 環境変数設定時）。
 - 通知頻度・表示順の改善を適用する際は、Pythonの変更に加えて、既存のApps Scriptプロジェクトの `gas/alert_mailer.gs` も更新する。既存シートの列追加・トリガー追加は不要。
 
-### 9.2 個人向けバッテリー通知
+### 9.2 個人向け測定値通知
 
 閲覧者がダッシュボードの「通知設定」で、自分の閲覧権限があるデータソースごとに共通のしきい値を登録・解除できる。
 共通しきい値は現在および後から測定記録が入る機器に適用する。既存の個別設定を残し、共通しきい値より優先する。
 個別設定を解除した機器は共通しきい値に戻り、共通しきい値がなければ監視対象外になる。
 しきい値と現在の測定単位が一致しない場合は比較しない。
-最新の測定値がしきい値未満の機器は、プッシュの利用有無にかかわらず、データソースの画面上部に表示する。
+最新の測定値が下限未満または上限超過の機器は、プッシュの利用有無にかかわらず、データソースの画面上部に表示する。しきい値と等しい値は範囲内とする。
+バッテリーは下限のみ、各 VWC（一般土壌・ココピート・ロックウール）、EC（Bulk・間隙水・ココピート間隙水）、土壌温度は上限・下限を独立して設定する。条件ごとに共通設定と個別設定を適用する。
 Web プッシュは利用者が個別に許可・登録したブラウザーだけに FCM HTTP v1 で送信し、送信時も Registry の有効状態と閲覧権限を確認する。
 しきい値は利用者・データソースごとの共通設定と個別設定に分け、閲覧 Proxy の Script Properties に保存する。
 ブラウザーの Firebase Installation ID と、機器・端末ごとの送信状態も同じ場所に保存し、測定用シートや既存の FTP 警報用メールとは分離する。
 FCM に渡す通知データにはメールアドレス、機器名、測定値を含めない。通知を押してログインしたダッシュボードで詳細を確認する。
 
-| データソース | 機器識別子 | 判定値 |
+| データソース | 機器識別子 | 対象の計測列 |
 | --- | --- | --- |
-| M5Stack / PC シリアル | `SerialNumber` | `Battery(V)` |
-| Mechatrax | `SerialNumber` | 残量（%）を優先。残量列がない場合は `Battery_voltage(mV)` を V に換算 |
-| FTP | `addr` | `battery2` または `battery2[V]` |
+| M5Stack / PC シリアル | `SerialNumber` | Battery: `Battery(V)`、VWC: `VWC(%)` / `VWC Coconut Peat(%)` / `VWC Rock Wool(%)`、EC: `EC bulk(dS/m)` / `EC pore(dS/m)` / `EC pore Coco(dS/m)`、土壌温度: `Temperature(degC)` |
+| Mechatrax | `SerialNumber` | Battery: 残量（%）を優先し、なければ `Battery_voltage(mV)` を V に換算。VWC: `VWC(%)` / `VWC_coco(%)` / `VWC_rock(%)`、EC: `EC bulk(dS/m)` / `EC_pore(dS/m)` / `EC_porecoco(dS/m)`、土壌温度: `Temperature(degC)` |
+| FTP | `addr` | Battery: `battery2` または `battery2[V]`、VWC: `vwc` / `vwc_coco` / `vwc_rock`、EC: `bulk_ec` / `pore_ec` / `pore_ec_coco`、土壌温度: `soil_temp`（各単位付き列名も可） |
 
-`processBatteryNotifications` は登録した通常の記録タブの最新測定を定期判定し、しきい値未満への低下としきい値以上への復旧を通知する。
+`processBatteryNotifications` は登録した通常の記録タブの最新測定を定期判定し、条件に該当したときと、その条件の範囲内に復旧したときに通知する。
 値が欠測している場合は判定しない。送信の成否はブラウザーごとに管理し、失敗した端末だけ次回のチェック時に再判定する。
 画面の警告表示には閲覧 Proxy の更新が、プッシュ配信には加えて Firebase と時間トリガーの設定が必要。
 [デプロイ手順](docs/04_gas_setup.md#b-5-個人向けバッテリー通知を有効にする任意)を参照。
