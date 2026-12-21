@@ -241,6 +241,26 @@ test('all supported substrate, pore-water EC and soil temperature bounds notify 
   assert.deepEqual(warnings().warnings, []);
 });
 
+test('soil conditions require a measurement column, even before a source has headers', () => {
+  const { data, read, save } = batteryFixture('remote-ftp', [], []);
+  data.measurements.pop();
+  const common = { deviceId: null };
+  const soil = { ...common, condition: 'temperature-low' };
+
+  assert.deepEqual(read().conditions, []);
+  assert.equal(save(-1, '°C', soil).error, 'notification_metric_unavailable');
+  assert.equal(save(2.5, 'V', common).ok, true);
+
+  data.measurements.push(['date', 'addr', 'battery2', 'soil_temp[℃]']);
+  assert.deepEqual(read().conditions, ['temperature-low', 'temperature-high']);
+  assert.equal(save(-1, '°C', soil).ok, true);
+
+  data.measurements[1].pop();
+  assert.deepEqual(read().conditions, ['temperature-low']);
+  assert.equal(save(null, '°C', soil).ok, true);
+  assert.deepEqual(read().conditions, []);
+});
+
 test('battery pushes retry only failed browsers and recover only on a valid measurement', () => {
   const { check, data, push, read, register, stop, save } = batteryFixture('m5stack',
     ['Date', 'SerialNumber', 'Battery(V)'], [['2026-01-02 09:00:00', 'device-1', 4.2]]);

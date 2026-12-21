@@ -121,9 +121,9 @@ function _batteryReadings(src) {
     columns.index = headers.findIndex((name) => columns.names.includes(name));
     columns.suggestedThreshold = null;
   }
-  for (const columns of Object.values(metrics)) {
+  for (const [metric, columns] of Object.entries(metrics)) {
     columns.devices = new Map();
-    columns.available = !headers.length || columns.index >= 0;
+    columns.available = columns.index >= 0 || (metric === 'battery' && !headers.length);
   }
   if (headers.length) {
     const active = Object.values(metrics).filter((columns) => columns.available);
