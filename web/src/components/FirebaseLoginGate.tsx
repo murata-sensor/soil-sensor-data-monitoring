@@ -1,8 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import {
-  FIREBASE_AUTH_ERROR_EVENT, firebaseErrorMessage, signInFirebase, subscribeFirebaseSession,
+  FIREBASE_AUTH_ERROR_EVENT, SIGN_IN_REQUIRED_EVENT, firebaseErrorMessage, signInFirebase, subscribeFirebaseSession,
 } from "../auth/firebase";
-import { SIGN_IN_REQUIRED_EVENT } from "../auth/google";
 import { UserManualLink } from "./UserManualLink";
 import { useApp } from "../store";
 

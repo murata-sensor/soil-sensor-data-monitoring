@@ -1,6 +1,6 @@
 /**
  * Admin API (Registry spreadsheet) — used by the SPA admin panel to read
- * and replace registry sheets after verifying the caller's Google ID token.
+ * and replace registry sheets after verifying the caller's Firebase ID token.
  * Deploy in a dedicated GAS project, separate from read_proxy.gs.
  * For standalone projects, set REGISTRY_SPREADSHEET_ID in Script Properties.
  *
@@ -89,7 +89,7 @@ function doPost(e) {
     const contents = (e && e.postData && e.postData.contents) || '{}';
     if (contents.length > 1000000) return _adminJson({ ok: false, error: 'request too large' });
     const body = JSON.parse(contents);
-    const email = _adminVerifyIdToken(body.idToken);
+    const email = _firebaseVerifyIdToken(body.idToken);
     const allowed = _adminAllowedEmails();
     if (!allowed.includes(email.toLowerCase())) {
       return _adminJson({ ok: false, error: 'forbidden' });
@@ -152,26 +152,6 @@ function doPost(e) {
   } catch (err) {
     return _adminJson({ ok: false, error: 'request denied' });
   }
-}
-
-function _adminVerifyIdToken(token) {
-  if (typeof token !== 'string' || token.length > 8192 || token.trim() !== token
-      || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) throw new Error('invalid idToken');
-  const provider = (PropertiesService.getScriptProperties().getProperty('AUTH_PROVIDER') || 'google').trim();
-  if (provider === 'firebase') return _firebaseVerifyIdToken(token);
-  if (provider !== 'google') throw new Error('unknown auth provider');
-  const aud = (PropertiesService.getScriptProperties().getProperty('GOOGLE_OAUTH_CLIENT_ID') || '').trim();
-  if (!aud) throw new Error('OAuth client not configured');
-  const url = 'https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token);
-  const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
-  if (resp.getResponseCode() !== 200) throw new Error('invalid idToken');
-  const info = JSON.parse(resp.getContentText());
-  if (info.aud !== aud) throw new Error('wrong audience');
-  if (info.email_verified !== true && info.email_verified !== 'true') throw new Error('email not verified');
-  if (!['accounts.google.com', 'https://accounts.google.com'].includes(info.iss)
-      || !Number.isFinite(Number(info.exp)) || Number(info.exp) <= Date.now() / 1000
-      || typeof info.email !== 'string' || !info.email.trim()) throw new Error('invalid identity');
-  return info.email.trim().toLowerCase();
 }
 
 function _adminJson(obj) {

@@ -5,7 +5,9 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 
-const SYNTHETIC_ID_TOKEN = 'synthetic.header.signature';
+function syntheticToken(claims) {
+  return 'synthetic.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature';
+}
 
 function makeSheet(values) {
   return {
@@ -46,12 +48,34 @@ function proxyFixture() {
     private: [['secret'], ['synthetic-private']],
     events: [['date', 'label'], ['2026-01-01', 'synthetic event']],
   };
-  const properties = { GOOGLE_OAUTH_CLIENT_ID: 'our-client' };
-  const claims = { email: 'viewer@example.test', email_verified: true, aud: 'our-client',
-    iss: 'https://accounts.google.com', exp: Math.floor(Date.now() / 1000) + 3600 };
+  const properties = { FIREBASE_PROJECT_ID: 'synthetic-project', FIREBASE_API_KEY: 'synthetic-key' };
+  const now = Math.floor(Date.now() / 1000);
+  const claims = {
+    aud: 'synthetic-project', iss: 'https://securetoken.google.com/synthetic-project',
+    sub: 'synthetic-uid', email: 'viewer@example.test', email_verified: true,
+    exp: now + 3600, iat: now, auth_time: now - 60, firebase: { sign_in_provider: 'google.com' },
+  };
+  const account = {
+    localId: claims.sub, email: claims.email, emailVerified: true,
+    validSince: String(now - 120), providerUserInfo: [{ providerId: 'google.com' }],
+  };
+  let status = 200;
+  let calls = 0;
+  const token = () => syntheticToken(claims);
   const services = {
+    Utilities: {
+      base64DecodeWebSafe: (value) => Buffer.from(value, 'base64url'),
+      newBlob: (value) => ({ getDataAsString: () => value.toString('utf8') }),
+    },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (key) => properties[key] ?? null }) },
-    UrlFetchApp: { fetch: () => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify(claims) }) },
+    UrlFetchApp: { fetch: (url, options) => {
+      calls += 1;
+      assert.equal(url, 'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=synthetic-key');
+      assert.equal(options.method, 'post');
+      assert.equal(options.contentType, 'application/json');
+      assert.equal(typeof JSON.parse(options.payload).idToken, 'string');
+      return { getResponseCode: () => status, getContentText: () => JSON.stringify({ users: [account] }) };
+    } },
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ({ getSheetByName: (name) => registry[name] ? makeSheet(registry[name]) : null }),
       openById: (id) => {
@@ -62,8 +86,10 @@ function proxyFixture() {
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (text) => ({ setMimeType: () => JSON.parse(text) }) },
   };
   const context = loadScript('read_proxy.gs', services);
-  const call = (body) => context.doPost({ postData: { contents: JSON.stringify({ idToken: SYNTHETIC_ID_TOKEN, ...body }) } });
-  return { registry, data, properties, claims, services, call, context };
+  const call = (body) => context.doPost({ postData: { contents: JSON.stringify({ idToken: token(), ...body }) } });
+  return { registry, data, properties, claims, services, call, context, account, token,
+    setEmail: (email) => { claims.email = email; account.email = email; },
+    calls: () => calls, rejectToken: () => { status = 400; } };
 }
 
 const BROWSER_ONE = '00000000-0000-4000-8000-000000000001';
@@ -84,7 +110,7 @@ function batteryFixture(schema, header, rows) {
     deleteProperty: (key) => { delete properties[key]; },
   });
   context.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
-  context.Utilities = { getUuid: () => crypto.randomUUID() };
+  context.Utilities = { ...context.Utilities, getUuid: () => crypto.randomUUID() };
   context.ScriptApp = { getOAuthToken: () => 'synthetic-oauth-token' };
   const push = { sent: [], failing: new Set(), expired: new Set() };
   const verify = context.UrlFetchApp.fetch;
@@ -295,7 +321,7 @@ test('battery pushes retry only failed browsers and recover only on a valid meas
 });
 
 test('one source rule covers future devices and takes effect only where there is no device override', () => {
-  const { call, claims, check, data, push, read, register, save, warnings } = batteryFixture('m5stack',
+  const { call, setEmail, check, data, push, read, register, save, warnings } = batteryFixture('m5stack',
     ['Date', 'SerialNumber', 'Battery(V)'], []);
   const saveAll = (threshold, unit = 'V', sourceId = 'allowed') => save(threshold, unit, { deviceId: null, sourceId });
   assert.equal(saveAll(4, 'V', 'denied').error, 'forbidden');
@@ -304,9 +330,9 @@ test('one source rule covers future devices and takes effect only where there is
   assert.deepEqual(read().defaultRule, { unit: 'V', threshold: 4 });
   assert.deepEqual(read().devices, []);
 
-  claims.email = 'other@example.test';
+  setEmail('other@example.test');
   assert.equal(read().defaultRule, null);
-  claims.email = 'viewer@example.test';
+  setEmail('viewer@example.test');
   data.measurements.push(['2026-01-02 09:00:00', 'device-1', 3.8]);
   assert.equal(save(3.5).ok, true);
   data.measurements.push(['2026-01-02 09:01:00', 'device-2', 3.8]);
@@ -329,7 +355,7 @@ test('one source rule covers future devices and takes effect only where there is
   assert.equal(saveAll(4).ok, true);
   assert.equal(save(null).ok, true);
   assert.deepEqual(warnedDevices(), [['device-1', 4], ['device-2', 4]]);
-  claims.email = 'other@example.test';
+  setEmail('other@example.test');
   assert.deepEqual(call({ action: 'batteryWarnings', sourceId: 'allowed' }).warnings, []);
 });
 
@@ -364,7 +390,7 @@ test('inherited push transitions stay independent across devices and do not crea
 });
 
 test('push registrations and tests are account-scoped and delivery stops when access is revoked', () => {
-  const { check, claims, push, read, register, testPush, registry, save, warnings } = batteryFixture('m5stack',
+  const { check, setEmail, push, read, register, testPush, registry, save, warnings } = batteryFixture('m5stack',
     ['Date', 'SerialNumber', 'Battery(V)'], [['2026-01-02 09:00:00', 'device-1', 4.2]]);
   const forgedRecipient = { email: 'third-party@example.test' };
   assert.equal(save(4.5, 'V', { sourceId: 'denied' }).ok, false);
@@ -372,10 +398,10 @@ test('push registrations and tests are account-scoped and delivery stops when ac
   assert.equal(save(4.5, '%').ok, false);
   assert.equal(save(4.5, 'V', forgedRecipient).ok, true);
   assert.equal(register(BROWSER_ONE, FID_ONE, forgedRecipient).enabled, true);
-  claims.email = 'other@example.test';
+  setEmail('other@example.test');
   assert.equal(read().devices[0].subscription, null);
   assert.equal(testPush().error, 'notification_invalid_browser');
-  claims.email = 'viewer@example.test';
+  setEmail('viewer@example.test');
   assert.equal(testPush().sent, true);
   assert.equal(testPush().error, 'notification_test_limit');
   registry.acl.splice(1, 1);
@@ -464,15 +490,6 @@ test('disabled users cannot read data or registry', () => {
   }
 });
 
-test('proxy fails closed on missing audience configuration or unverified email', () => {
-  const { call, properties, claims } = proxyFixture();
-  delete properties.GOOGLE_OAUTH_CLIENT_ID;
-  assert.equal(call({ sourceId: 'allowed' }).ok, false);
-  properties.GOOGLE_OAUTH_CLIENT_ID = 'our-client';
-  claims.email_verified = 'false';
-  assert.equal(call({ sourceId: 'allowed' }).ok, false);
-});
-
 test('events remain available but missing tokens are rejected', () => {
   const { call } = proxyFixture();
   assert.equal(call({ sourceId: 'allowed', sheetName: 'events' }).ok, true);
@@ -497,7 +514,7 @@ test('FTP history tabs require explicit configuration and still respect other-so
 test('proxy rejects duplicate source identities regardless of row order or enabled state', () => {
   for (const enabled of ['TRUE', 'FALSE']) {
     for (const duplicateFirst of [false, true]) {
-      const { call, registry, claims } = proxyFixture();
+      const { call, registry, setEmail } = proxyFixture();
       const duplicate = [' ALLOWED ', 'synthetic-book', 'private', 1, enabled, 'pc-serial', ''];
       registry.sources.splice(duplicateFirst ? 1 : 2, 0, duplicate);
       registry.acl.push(['viewer@example.test', 'denied']);
@@ -507,7 +524,7 @@ test('proxy rejects duplicate source identities regardless of row order or enabl
       assert.equal(result.ok, true);
       assert.deepEqual(result.sources.slice(1).map((row) => row[0]), ['denied']);
       assert.deepEqual(result.layouts.slice(1).map((row) => row[0]), ['denied']);
-      claims.email = 'other@example.test';
+      setEmail('other@example.test');
       assert.equal(call({ sourceId: 'allowed' }).ok, false);
     }
   }
@@ -565,6 +582,7 @@ function adminFixture() {
   const services = {
     ...fixture.services,
     Utilities: {
+      ...fixture.services.Utilities,
       DigestAlgorithm: { SHA_256: 'sha256' },
       computeDigest: (algorithm, text) => Array.from(crypto.createHash(algorithm).update(text).digest()),
     },
@@ -579,49 +597,14 @@ function adminFixture() {
   const context = loadScript('admin_api.gs', services);
   const initialRevision = context._adminRevision(target.getDataRange().getValues());
   const call = (body) => context.doPost({ postData: { contents: JSON.stringify({
-    idToken: SYNTHETIC_ID_TOKEN, action: 'putRows', sheet: 'theme', expectedRevision: initialRevision, ...body,
+    idToken: fixture.token(), action: 'putRows', sheet: 'theme', expectedRevision: initialRevision, ...body,
   }) } });
   return { ...fixture, services, target, context, call, state: () => ({ written, cleared, released }) };
 }
 
 function firebaseFixture(createFixture) {
   const fixture = createFixture();
-  Object.assign(fixture.properties, {
-    AUTH_PROVIDER: 'firebase', FIREBASE_PROJECT_ID: 'synthetic-project', FIREBASE_API_KEY: 'synthetic-key',
-  });
-  const now = Math.floor(Date.now() / 1000);
-  const claims = {
-    aud: 'synthetic-project', iss: 'https://securetoken.google.com/synthetic-project',
-    sub: 'synthetic-uid', email: 'viewer@example.test', email_verified: true,
-    exp: now + 3600, iat: now, auth_time: now - 60, firebase: { sign_in_provider: 'google.com' },
-  };
-  const account = {
-    localId: claims.sub, email: claims.email, emailVerified: true,
-    validSince: String(now - 120), providerUserInfo: [{ providerId: 'google.com' }],
-  };
-  let status = 200;
-  let calls = 0;
-  fixture.context.Utilities = {
-    ...fixture.context.Utilities,
-    base64DecodeWebSafe: (value) => Buffer.from(value, 'base64url'),
-    newBlob: (value) => ({ getDataAsString: () => value.toString('utf8') }),
-  };
-  fixture.services.UrlFetchApp.fetch = (url, options) => {
-    calls += 1;
-    assert.equal(url, 'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=synthetic-key');
-    assert.equal(options.method, 'post');
-    assert.equal(options.contentType, 'application/json');
-    assert.equal(typeof JSON.parse(options.payload).idToken, 'string');
-    return { getResponseCode: () => status, getContentText: () => JSON.stringify({ users: [account] }) };
-  };
-  return {
-    ...fixture, firebaseClaims: claims, account,
-    calls: () => calls, rejectToken: () => { status = 400; },
-    request: () => fixture.call({
-      action: 'getSheet', sheet: 'theme', sourceId: 'allowed',
-      idToken: 'synthetic.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.signature',
-    }),
-  };
+  return { ...fixture, request: () => fixture.call({ action: 'getSheet', sheet: 'theme', sourceId: 'allowed' }) };
 }
 
 for (const createFixture of [proxyFixture, adminFixture]) {
@@ -644,12 +627,12 @@ for (const createFixture of [proxyFixture, adminFixture]) {
   test(createFixture.name + ': wrong-project, expired and non-Google Firebase tokens fail closed', () => {
     for (const changes of [
       { aud: 'other-project' }, { iss: 'https://securetoken.google.com/other-project' },
-      { exp: 1 }, { email_verified: false }, { sub: '' },
+      { exp: 1 }, { exp: 'invalid' }, { email_verified: false }, { email_verified: 'true' }, { email: '' }, { sub: '' },
       { firebase: { sign_in_provider: 'password' } },
       { firebase: { sign_in_provider: 'google.com', tenant: 'another-tenant' } },
     ]) {
       const fixture = firebaseFixture(createFixture);
-      Object.assign(fixture.firebaseClaims, changes);
+      Object.assign(fixture.claims, changes);
       assert.equal(fixture.request().ok, false);
       assert.equal(fixture.calls(), 0);
     }
@@ -675,9 +658,17 @@ for (const createFixture of [proxyFixture, adminFixture]) {
       assert.equal(fixture.request().ok, false);
       assert.equal(fixture.calls(), 0);
     }
-    const fixture = firebaseFixture(createFixture);
-    fixture.properties.AUTH_PROVIDER = 'typo';
-    assert.equal(fixture.request().ok, false);
+  });
+
+  test(createFixture.name + ': rejects a legacy Google identity even with old properties still set', () => {
+    const fixture = createFixture();
+    fixture.properties.AUTH_PROVIDER = 'google';
+    fixture.properties.GOOGLE_OAUTH_CLIENT_ID = 'synthetic-google-client';
+    const idToken = syntheticToken({
+      iss: 'https://accounts.google.com', aud: 'synthetic-google-client',
+      exp: fixture.claims.exp, email: fixture.claims.email, email_verified: true,
+    });
+    assert.deepEqual(fixture.call({ idToken, sourceId: 'allowed' }), { ok: false, error: 'request denied' });
     assert.equal(fixture.calls(), 0);
   });
 }
@@ -864,8 +855,8 @@ test('sources and ACL updates retain reordered headers, blank rows and wildcard 
 });
 
 test('a distinct unique admin can repair duplicate users without removing the last admin', () => {
-  const { call, claims, properties, registry } = adminFixture();
-  claims.email = 'other@example.test';
+  const { call, setEmail, properties, registry } = adminFixture();
+  setEmail('other@example.test');
   properties.ADMIN_ALLOWED_EMAILS = 'viewer@example.test,other@example.test';
   registry.users.splice(1, 0, ['viewer@example.test', 'viewer', 'FALSE']);
   const snapshot = call({ action: 'getSheet', sheet: 'users' });
@@ -874,7 +865,7 @@ test('a distinct unique admin can repair duplicate users without removing the la
     ['other@example.test', 'admin', 'TRUE']];
   assert.equal(call({ sheet: 'users', rows, expectedRevision: snapshot.revision }).ok, true);
   assert.equal(call({ action: 'getSheet', sheet: 'users' }).ok, true);
-  claims.email = 'viewer@example.test';
+  setEmail('viewer@example.test');
   assert.equal(call({ action: 'getSheet', sheet: 'users' }).ok, false);
 });
 
@@ -944,24 +935,6 @@ test('standalone read and admin projects can explicitly open their registry', ()
 });
 
 for (const filename of ['read_proxy.gs', 'admin_api.gs']) {
-  test(filename + ' strictly verifies identity claims', () => {
-    const fixture = filename === 'admin_api.gs' ? adminFixture() : proxyFixture();
-    const verify = filename === 'admin_api.gs' ? fixture.context._adminVerifyIdToken : fixture.context._proxyVerifyIdToken;
-    for (const verified of [true, 'true']) {
-      fixture.claims.email_verified = verified;
-      assert.equal(verify(SYNTHETIC_ID_TOKEN), 'viewer@example.test');
-    }
-    for (const bad of [{ aud: 'foreign-client' }, { iss: 'https://example.invalid' },
-      { exp: 0 }, { exp: 'invalid' }, { email_verified: 'false' }, { email: '' }]) {
-      const original = { ...fixture.claims };
-      Object.assign(fixture.claims, bad);
-      assert.throws(() => verify(SYNTHETIC_ID_TOKEN));
-      Object.assign(fixture.claims, original);
-    }
-    delete fixture.properties.GOOGLE_OAUTH_CLIENT_ID;
-    assert.throws(() => verify(SYNTHETIC_ID_TOKEN));
-  });
-
   test(filename + ' rejects malformed ID tokens before contacting Google', () => {
     const fixture = filename === 'admin_api.gs' ? adminFixture() : proxyFixture();
     const originalFetch = fixture.services.UrlFetchApp.fetch;
@@ -979,12 +952,13 @@ for (const filename of ['read_proxy.gs', 'admin_api.gs']) {
       assert.deepEqual(fixture.call({ action, idToken: token }), { ok: false, error: 'request denied' });
       assert.equal(fetches, 0);
     }
-    const boundaryToken = 'a'.repeat(8188) + '.b.c';
+    const idToken = fixture.token();
+    const boundaryToken = 'a'.repeat(8192 - idToken.length) + idToken;
     assert.equal(boundaryToken.length, 8192);
     assert.equal(fixture.call({ action, idToken: boundaryToken }).ok, true);
     assert.equal(fetches, 1);
     responseCode = 400;
-    assert.deepEqual(fixture.call({ action, idToken: SYNTHETIC_ID_TOKEN }),
+    assert.deepEqual(fixture.call({ action, idToken }),
       { ok: false, error: 'request denied' });
     assert.equal(fetches, 2);
   });
@@ -995,7 +969,7 @@ for (const filename of ['read_proxy.gs', 'admin_api.gs']) {
     let fetches = 0;
     fixture.services.UrlFetchApp.fetch = (...args) => { fetches++; return originalFetch(...args); };
     const limit = filename === 'admin_api.gs' ? 1000000 : 16384;
-    const body = { idToken: SYNTHETIC_ID_TOKEN,
+    const body = { idToken: fixture.token(),
       action: filename === 'admin_api.gs' ? 'getSheet' : 'registry', sheet: 'theme', padding: '' };
     body.padding = 'x'.repeat(limit - JSON.stringify(body).length);
     const boundary = JSON.stringify(body);

@@ -3,6 +3,10 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { Component, type ReactNode } from "react";
 import { DEFAULT_THEME } from "../types";
 
+vi.mock("../auth/google", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../auth/google")>(),
+  getValidIdToken: vi.fn(async (token: string) => token),
+}));
 vi.mock("react-chartjs-2", () => ({ Line: () => null }));
 vi.mock("react-grid-layout", () => ({
   ResponsiveGridLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -29,9 +33,7 @@ class RenderBoundary extends Component<{ children: ReactNode }, { failed: boolea
 
 async function dashboard(theme: unknown, layouts: unknown[] = []) {
   vi.stubEnv("VITE_GAS_PROXY_URL", proxyUrl);
-  const idToken = `synthetic.${btoa(JSON.stringify({ email, exp: Math.floor(Date.now() / 1000) + 3600 }))}.signature`;
-  localStorage.setItem("soil_user", JSON.stringify({ email, idToken }));
-  localStorage.setItem("soil_login_at", String(Date.now()));
+  const idToken = "synthetic-token";
   localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify({
     selectedSourceId: sourceId, dateRange: { type: "all" }, bgColor: "#123456",
   }));

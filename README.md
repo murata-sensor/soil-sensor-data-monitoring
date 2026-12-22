@@ -1,8 +1,11 @@
 # Soil Sensor Data Monitoring
 
-土壌センサ／環境ロガーの 4 系統（**リモートFTP / M5Stack / Mechatrax RasPi / PC シリアル**）から
-得られたデータを Google Spreadsheet に蓄積し、GitHub Pages 上の SPA で可視化するシステム。
+土壌センサ／環境ロガー（**M5Stack / Mechatrax RasPi / PC シリアル**）のデータを
+Google Spreadsheet に蓄積し、GitHub Pages 上の SPA で可視化するシステム。
 **Google アカウントごとに、参照できるスプレッドシートを個別に制御**する。
+
+旧設備の稼働は 2026 年 11 月に終了した。
+本バージョンでは FTP による新規取り込みを行わない。旧設備の取り込み済みデータは、閲覧権限のある利用者が引き続き確認できる。
 
 M5Stack/Mechatrax 系の過去データを含むスプレッドシートも、
 レジストリに登録してアダプタで正規化することで可視化対象にできる。
@@ -15,10 +18,9 @@ M5Stack/Mechatrax 系の過去データを含むスプレッドシートも、
 - **カスタムレイアウト**: デバイス列配置・ゲージ・テキスト・画像パネルを JSON で自由にレイアウト
 - **編集/表示モード**: 編集モードでレイアウト調整、表示モードで印刷・プレゼン向けクリーン表示
 - **マルチセンサ対応**: `sensorNumber` による深度別表示・色分け
-- **アラート通知**: センサ異常値（接触不良・故障）・電池残量低下をメールで自動通知
 - **個人の測定値通知**: バッテリーの下限や VWC・EC・土壌温度の上限・下限を設定し、必要な機器だけ個別に上書き。条件に該当した機器を画面に表示し、許可した端末には警告・復旧を Web プッシュで通知。選べる項目はデータソースによって異なる
 - **レスポンシブ**: モバイルでは 2 カラム自動スタック
-- **気象データ統合**: Open-Meteo (FTP) / AMeDAS (Mechatrax) から自動取得
+- **気象データ統合**: AMeDAS (Mechatrax) から自動取得。旧 FTP の保存済み気象データも表示
 - **期間フィルタ**: 24h / 3d / 7d / 30d / all / カスタム日付範囲
 - **CSV ダウンロード**: 正規化モデルでエクスポート
 
@@ -48,27 +50,27 @@ GitHub Pages は配置先の一例であり、各クラウドサービス・外�
 │   ├── 07_user_guide.md   # ダッシュボード利用者向け操作ガイド
 │   ├── layout.json         # カスタムレイアウト実例
 │   └── layout_example.json # レイアウト JSON テンプレート
-├── scripts/                # FTP→Sheets/Drive 取り込み（Python, GitHub Actions で実行）
+├── scripts/                # データ処理・公開前チェック（Python）
 │   └── adapters/           # 正規化アダプタ（Python）
 ├── gas/                    # Google Apps Script（M5Stack/Mechatrax/PC受信・気象取得・管理API・アラート送信）
 ├── web/                    # React + Vite + TypeScript フロントエンド
 │   └── src/adapters/       # 正規化アダプタ（TypeScript）
-└── .github/workflows/      # CI / 取り込み / Pages デプロイ
+└── .github/workflows/      # CI / Pages デプロイ
 ```
 
 ## クイックスタート
 
-1. [docs/01_google_setup.md](./docs/01_google_setup.md): Google Cloud プロジェクトとサービスアカウント作成、Spreadsheet 初期化。
+1. [docs/01_google_setup.md](./docs/01_google_setup.md): Registry の作成とデータ用 Spreadsheet の共有設定。
 2. [docs/04_gas_setup.md](./docs/04_gas_setup.md): GAS（M5Stack/Mechatrax/PC受信・気象取得・管理API）デプロイ。
-3. [docs/02_github_actions.md](./docs/02_github_actions.md): Secrets 登録と FTP 取り込み Workflow を有効化。
+3. [docs/02_github_actions.md](./docs/02_github_actions.md): CI、Pages の設定、旧 FTP 運用の停止確認。
 4. [docs/03_pages_deploy.md](./docs/03_pages_deploy.md): GitHub Pages を有効化してフロントをデプロイ。
 5. [docs/05_admin_guide.md](./docs/05_admin_guide.md): 管理者画面の使い方・レイアウトカスタマイズ。
-6. [docs/06_weather_integration.md](./docs/06_weather_integration.md): 気象データ統合（Open-Meteo / AMeDAS）。
+6. [docs/06_weather_integration.md](./docs/06_weather_integration.md): 気象データ統合（AMeDAS・取り込み済みの FTP データ）。
 7. [docs/07_user_guide.md](./docs/07_user_guide.md): ダッシュボード利用者向けの操作方法。
 
 ## ログインと閲覧権限
 
-実証実験向けの推奨構成は **Firebase Authentication（Google ログイン）+ GAS 閲覧 Proxy**。
+**Firebase Authentication（Google ログイン）+ GAS 閲覧 Proxy** が必須。
 Google による本人確認と、Registry の `users`・`acl` による利用・閲覧許可は別に判定する。
 測定データはスプレッドシートに保存する。Firebase は認証に使用する。
 閲覧者ごとの Sheets 読み取り権限の追加同意も求めない。
@@ -78,15 +80,13 @@ Google による本人確認と、Registry の `users`・`acl` による利用�
 - SDK が短命なトークンを自動更新する。アカウント無効化・セッション失効・保存データ削除などでは再ログインが必要。
   タブを閉じることは完全な保存データ消去の保証ではなく、表示設定も別に端末へ残る。
 
-設定手順は [Firebase の準備と Pages 設定](./docs/03_pages_deploy.md#firebase-authentication任意)、
+設定手順は [Firebase の準備と Pages 設定](./docs/03_pages_deploy.md#firebase-authentication必須)、
 [GAS の設定](./docs/04_gas_setup.md#b-2-スクリプトプロパティ)、
 利用者管理は [管理者ガイド](./docs/05_admin_guide.md#ログイン状態の保存と利用停止firebase)を参照。
 実機での確認済み事項・残る確認項目は [運用確認記録](./docs/03_pages_deploy.md#運用確認記録2026-11-17時点)にまとめる。
 
-認証方式は Firebase Authentication と Google Identity Services に対応する。
-**コードの既定値は Google Identity Services** なので、Firebase を使う環境では Pages の `VITE_AUTH_PROVIDER` と
-両 GAS の `AUTH_PROVIDER` を明示的に `firebase` に設定する。
-新規環境の Firebase 設定は、上記手順の準備を完了してから切り替える。
+Firebase または閲覧 Proxy の必須設定が欠けている場合は、ビルドを停止する。
+閲覧者へのシート直接共有は解除し、使われていない旧 GAS デプロイはアーカイブする。
 
 ## ローカル開発
 
@@ -96,13 +96,15 @@ Google による本人確認と、Registry の `users`・`acl` による利用�
 ```powershell
 # フロント
 cd web
+Copy-Item .env.example .env.local
+# .env.local に検証用 Firebase と閲覧 Proxy の設定を入力
 npm install
 npm run dev
 
 # テスト（フロント）
 npm test
 
-# 取り込みスクリプト（Python 3.12）
+# データ処理のテスト（リポジトリルート、Python 3.12）
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r scripts/requirements.txt

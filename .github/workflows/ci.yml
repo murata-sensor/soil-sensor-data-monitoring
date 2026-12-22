@@ -55,7 +55,8 @@ jobs:
       - run: npm run build
         working-directory: web
         env:
-          VITE_GOOGLE_CLIENT_ID: "ci-placeholder.apps.googleusercontent.com"
-          VITE_REGISTRY_SPREADSHEET_ID: "ci-placeholder"
+          VITE_FIREBASE_API_KEY: "ci-placeholder"
+          VITE_FIREBASE_PROJECT_ID: "ci-placeholder"
+          VITE_FIREBASE_AUTH_DOMAIN: "ci-placeholder.firebaseapp.com"
           VITE_GAS_PROXY_URL: "https://example.invalid/exec"
           VITE_GAS_ADMIN_URL: "https://example.invalid/exec"

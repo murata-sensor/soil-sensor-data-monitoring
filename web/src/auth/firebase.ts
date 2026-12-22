@@ -4,29 +4,44 @@ import {
   onIdTokenChanged, setPersistence, signInWithPopup, signOut,
   type Auth, type User,
 } from "firebase/auth";
-import { SignInRequiredError, SIGN_IN_REQUIRED_EVENT, type SignedInUser } from "./legacyGoogle";
+import { requireFirebaseProxyConfig } from "../releaseConfig";
 
 export const FIREBASE_AUTH_ERROR_EVENT = "soil:firebase-auth-error";
+export const SIGN_IN_REQUIRED_EVENT = "soil:sign-in-required";
 let auth: Auth | undefined;
 let sessionVersion = 0;
 let closed = false;
 let signingIn = false;
 
+class SignInRequiredError extends Error {
+  constructor() {
+    super("SIGN_IN_REQUIRED");
+    this.name = "SignInRequiredError";
+  }
+}
+
+export interface SignedInUser {
+  email: string;
+  name?: string;
+  picture?: string;
+  idToken: string;
+}
+
 function firebaseAuth(): Auth {
   if (auth) return auth;
-  const apiKey = import.meta.env.VITE_FIREBASE_API_KEY?.trim();
-  const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim();
-  const authDomain = import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim();
-  if (!apiKey || !projectId || !authDomain || !import.meta.env.VITE_GAS_PROXY_URL?.trim()) {
-    throw new Error("Firebase認証の設定が不足しています。Firebaseの3項目と VITE_GAS_PROXY_URL を確認してください。");
-  }
-  // Do not carry the old, always-persistent Google credentials into this mode.
+  const config = requireFirebaseProxyConfig({
+    VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
+    VITE_FIREBASE_PROJECT_ID: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    VITE_FIREBASE_AUTH_DOMAIN: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    VITE_GAS_PROXY_URL: import.meta.env.VITE_GAS_PROXY_URL,
+  });
+  // Clear credentials left by older deployments.
   for (const storage of [localStorage, sessionStorage]) {
     for (const key of ["soil_user", "soil_login_at", "soil_access_token", "soil_access_token_expiry"]) {
       storage.removeItem(key);
     }
   }
-  auth = getAuth(initializeApp({ apiKey, projectId, authDomain }));
+  auth = getAuth(initializeApp(config));
   auth.languageCode = "ja";
   return auth;
 }

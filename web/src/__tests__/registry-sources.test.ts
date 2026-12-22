@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { isSchemaType } from "../adapters";
 
 vi.mock("../auth/google", () => ({
-  getAccessToken: vi.fn(async () => "synthetic-access"),
   getValidIdToken: vi.fn(async (token: string) => token),
 }));
 
@@ -16,14 +15,13 @@ afterEach(() => {
   vi.resetModules();
 });
 
-async function load(rows: string[][], proxy = false) {
-  vi.stubEnv("VITE_REGISTRY_SPREADSHEET_ID", "synthetic-registry");
-  vi.stubEnv("VITE_GAS_PROXY_URL", proxy ? "https://example.test/proxy" : "");
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => proxy
-    ? { ok: true, sources: [header, ...rows], users: [], acl: [], theme: [], layouts: [] }
-    : { values: [header, ...rows] } }));
+async function load(rows: string[][]) {
+  vi.stubEnv("VITE_GAS_PROXY_URL", "https://example.test/proxy");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+    ok: true, json: async () => ({ ok: true, sources: [header, ...rows] }),
+  }));
   const api = await import("../api/sheets");
-  return proxy ? (await api.loadAllRegistry("synthetic-token")).sources : api.loadSources();
+  return (await api.loadAllRegistry("synthetic-token")).sources;
 }
 
 function withField(field: string, value: string) {
@@ -54,10 +52,10 @@ describe("Registry data-source validation", () => {
     expect(sources.map((source) => source.tz)).toEqual(["Asia/Tokyo"]);
   });
 
-  it.each([false, true])("retains valid source settings and existing defaults (proxy=%s)", async (proxy) => {
+  it("retains valid source settings and existing defaults", async () => {
     const legacy = [...valid];
     for (const field of ["headerRow", "accessMode", "tz"]) legacy[header.indexOf(field)] = "";
-    const sources = await load([valid, legacy], proxy);
+    const sources = await load([valid, legacy]);
     expect(sources).toHaveLength(2);
     expect(sources[0]).toMatchObject({ sourceId: "synthetic-source", schemaType: "pc-serial", headerRow: 2,
       accessMode: "proxy", tz: "Asia/Tokyo" });

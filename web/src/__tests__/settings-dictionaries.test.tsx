@@ -69,7 +69,6 @@ async function dashboard(
     acl: [{ email, sourceId: source.sourceId, permission: "read" }],
     theme: { ...DEFAULT_THEME, panels }, layouts: [],
   });
-  vi.spyOn(api, "canAccessSource").mockResolvedValue(true);
   vi.spyOn(api, "loadDataSource").mockResolvedValue({ source, rows });
   vi.spyOn(api, "loadSourceEvents").mockResolvedValue({ events: [], replacements: [] });
   useApp.getState().setUser({ email, idToken: "synthetic-token" });

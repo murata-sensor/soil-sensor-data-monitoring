@@ -1,7 +1,7 @@
 # SPEC — Soil Sensor Data Monitoring
 
 > 本ドキュメントは本リポジトリの技術仕様。地名・個人情報・顧客情報・実 ID は一切記載しない。
-> Revision: v2.3（Firebase 認証・ログイン保持・閲覧 Proxy の運用を反映）
+> Revision: v2.4（Firebase 認証・閲覧 Proxy の必須化と FTP 取り込みの終了）
 
 ## 1. 目的
 
@@ -13,7 +13,7 @@ GitHub Pages 上の SPA で可視化する。閲覧は Google アカウントで
 
 | ID | 系統 | 書込経路 | スプレッドシートのオーナー |
 | --- | --- | --- | --- |
-| `remote-ftp` | リモート案件（FTP 経由センサ） | GitHub Actions の Python が FTP→正規化→Sheets API で追記 | 本プロジェクト側サービスアカウント |
+| `remote-ftp` | リモート案件の取り込み済みデータ | 新規取り込みは終了 | 既存シートの所有者 |
 | `m5stack` | M5Stack ロガー | デバイスから GAS WebApp に HTTP POST | **案件ごとに別の Google アカウント**（既存運用のスプレッドシート） |
 | `mechatrax` | Mechatrax Raspberry Pi ロガー | RasPi から GAS WebApp に HTTP POST、GAS が GPS→アメダス天気を付加 | **案件ごとに別の Google アカウント**（既存運用のスプレッドシート） |
 | `pc-serial` | PC 直結シリアルロガー（soil-sensor-samples-python） | PC から GAS WebApp に HTTP POST | 案件ごと（選択可） |
@@ -23,21 +23,22 @@ GitHub Pages 上の SPA で可視化する。閲覧は Google アカウントで
 
 ## 2. 非機能要件 / セキュリティ原則
 
-- リポジトリは **Public**。よって以下は **絶対に GitHub 上に置かない**:
+- リポジトリは **Public**。よって以下は **絶対にコミットしない**:
   - 測定データ（CSV / JSON / XLSX 等）
   - FTP サーバアドレス・認証情報
   - 圃場座標・地名・顧客名・人名・GPS 値
   - サービスアカウント秘密鍵
   - 各種 Spreadsheet ID / Drive フォルダ ID / GAS WebApp URL（個別の運用 ID）
   - 端末 SerialNumber / cellId / IMEI 等
-- 上記はすべて **GitHub Actions Secrets** または **レジストリ Spreadsheet** に保存。
+- 測定値と設定は共有範囲を制限したシートに保存し、認証情報は利用するサービス側の秘密情報として管理する。
+  Pages の `VITE_*` は公開値として扱い、秘密鍵や認証情報を入れない。
 - 圃場の固有名詞は **`siteId`（例: `site-a`）** にマッピング。マッピングはレジストリ Spreadsheet にのみ存在。
 - pre-commit / CI で `scripts/check_no_pii.py` による禁止語チェック（ローカル `.pii_blocklist.local`）。
 
 ## 3. アーキテクチャ概要
 
 ```
-                  ┌── FTP (remote) ──► GitHub Actions Python ──► Sheets API ──┐
+                  ┌── 取り込み済み FTP データ（新規書き込みなし）─────────────┐
                   │                                                            │
   データソース ──┼── M5Stack ────────► GAS WebApp ───────────► Sheets API ──┤── 各案件の Spreadsheet
                   │                                                            │   （オーナーは案件主／本プロジェクト）
@@ -59,9 +60,8 @@ GitHub Pages 上の SPA で可視化する。閲覧は Google アカウントで
             └──────────────────────────────────────────────────────────┘
 ```
 
-上図は推奨の Firebase + Proxy 構成。GAS が自分の実行者権限でスプレッドシートを読み、
+Firebase + Proxy が必須。GAS が自分の実行者権限でスプレッドシートを読み、
 管理 API は別 GAS プロジェクトで Registry を読み書きする。
-従来認証で Proxy を設定しない場合の直接読み取りは §5.3 / §6 を参照。
 
 ## 4. データモデル
 
@@ -142,15 +142,15 @@ H EC bulk(dS/m), I EC pore(dS/m), J EC pore Coco(dS/m)
 - `m5stack` と同じ測定項目を扱うが、有線接続なので `Error flag` / `WiFi RSI(dBm)` 列を持たない。
 - 1 本のバス上の複数センサは `SerialNumber` で区別するため、**1 シートに混在させてよい**。
 
-#### `remote-ftp`（既存・現行スクリプト）
+#### `remote-ftp`（取り込み済みデータ）
 - 形式: 旧 35 列 CSV（`requirements/legacy_ftp_exe.py` 準拠）。
 - スキーマアダプタは既存の `scripts/sensor_parser.py` を流用。
 - 書き込み先は本プロジェクト所有のスプレッドシート。
 
 ## 5. レジストリ Spreadsheet（コントロールプレーン）
 
-本プロジェクト所有のスプレッドシートを 1 つ用意し、サービスアカウントを編集者に追加。
-SPA は **このレジストリのみ ID を環境変数で持つ**。実データのスプレッドシート ID はレジストリから動的取得。
+本プロジェクト所有のスプレッドシートを 1 つ用意し、管理・閲覧 GAS に必要な権限を付ける。
+Registry の ID は GAS の Script Properties に設定し、SPA にビルド時設定として埋め込まない。
 
 ### 5.0 アクセス制御モデル（重要）
 
@@ -200,9 +200,7 @@ Firebase のログイン成功・認証ユーザー作成とは別で、未登�
 - bob   → `src-001` のみ
 - carol → `src-002`, `src-003` の 2 つ
 
-> **重要**: 従来認証で Proxy を設定せず直接読み取る場合は、`acl` 上で参照を許可しても
-> **そのユーザーの Google アカウントに対して Drive 上で「閲覧者」共有が別途必要**。
-> Drive 共有していなければ Sheets API が 403 を返す。詳しくは §5.3 / §6 を参照。
+> 一般閲覧者に Drive で直接共有するとアプリの ACL では制御できない。閲覧 GAS の実行者に必要な読み取り権限だけを付ける。
 
 ### 5.1 `sources` シート
 
@@ -216,7 +214,7 @@ Firebase のログイン成功・認証ユーザー作成とは別で、未登�
 | `headerRow` | `1` | ヘッダ行番号 |
 | `siteId` | `site-a` | 圃場ID |
 | `tz` | `Asia/Tokyo` | タイムゾーン |
-| `accessMode` | `direct` / `proxy` | §6 参照 |
+| `accessMode` | `proxy` | 旧行の `direct` も Proxy 経由 |
 | `enabled` | `TRUE` | 無効化フラグ |
 | `notes` | | 任意メモ |
 
@@ -241,15 +239,9 @@ Firebase のログイン成功・認証ユーザー作成とは別で、未登�
 | `permission` | `read` | 将来 `write` 拡張用 |
 
 - SPA はログイン後、レジストリの `sources` と `acl` を結合して、ユーザに見せるソース選択 UI を構築する。
-- **方式 B（推奨／`accessMode=proxy`）**: SPA は **GAS Read Proxy WebApp** 経由で読む。
-  GAS が ID トークン・`users`・ACL を確認し、GAS の実行者権限でデータを読む。閲覧者への Drive 共有は不要。
-  **Firebase 認証ではこの方式が必須**。
-- **方式 A（従来認証で Proxy 未設定の場合のみ／`accessMode=direct`）**:
-  閲覧者自身の Google アカウントで直接 Sheets API を呼び、Sheets 読み取り用の追加許可が必要。
-  Drive の閲覧者共有がなければ 403 となる。共有されたシート全体にはアプリ外からもアクセスでき、
-  アプリの ACL だけでは制限できない。Mechatrax には使わない。
-
-`VITE_GAS_PROXY_URL` 設定時は `accessMode=direct` の既存行も含めて Proxy を優先し、拒否時に直接読み取りへ戻らない。
+- SPA はすべてのソースで **GAS Read Proxy WebApp** 経由で読む。
+  GAS が Firebase ID トークン・`users`・ACL を確認して、許可されたタブと列のみ返す。
+  画面の期間・機器フィルタはアクセス制御ではない。利用者ごとに異なる行を公開する場合は、対象をデータソースで分離する。
 
 ### 5.4 `theme` / `layouts` シート
 
@@ -362,10 +354,10 @@ Firebase のログイン成功・認証ユーザー作成とは別で、未登�
 
 ## 6. 認証 / アクセス制御
 
-- 推奨構成は Firebase Authentication の Google プロバイダー + GAS 閲覧 Proxy。
+- 必須構成は Firebase Authentication の Google プロバイダー + GAS 閲覧 Proxy。
   フロントは短命な Firebase ID トークンを SDK で更新し、API の JSON POST 本文の `idToken` に入れる。
   Sheets の直接読み取り用 OAuth トークンは取得せず、閲覧者にその追加同意を求めない。
-- 起動時シーケンス（Proxy 利用時）：
+- 起動時シーケンス：
   1. SDK が保存済みセッションを復元する。なければ Google ログイン
   2. ID トークンを付けて閲覧 Proxy の `registry` アクションを呼ぶ
   3. GAS がトークンを検証し、Registry の `users.enabled` と `role` を確認
@@ -374,25 +366,17 @@ Firebase のログイン成功・認証ユーザー作成とは別で、未登�
 - `role=admin` のみが `/admin`（後述）にアクセス可。
   管理 API はさらに `ADMIN_ALLOWED_EMAILS` への登録を要求する。
 
-### 従来認証（互換用）
+### Firebase Authentication
 
-- `VITE_AUTH_PROVIDER` 未設定／`google` では Google Identity Services を使用する。
-- Proxy 利用時は Google ID トークンを検証する。Sheets 読み取り用の追加許可は求めない。
-- Proxy 未設定の直接読み取り時のみ `https://www.googleapis.com/auth/spreadsheets.readonly` を要求し、
-  閲覧者の権限で Registry とデータを読む。Firebase モードとの混用はしない。
-- 従来方式の30日保持・One Tap による更新は Firebase の保存期間・自動更新とは別。
-
-### Firebase Authentication（任意の認証方式）
-
-- `VITE_AUTH_PROVIDER=firebase` で Google プロバイダーを使う Firebase Authentication に切り替える。
-  未設定／`google` では従来方式を維持する。Firebase モードは `VITE_GAS_PROXY_URL` 必須で、Sheets の直接読み取りを使わない。
+- Firebase の3項目と HTTPS の `VITE_GAS_PROXY_URL` が必須。設定不備の場合はビルドを停止する。
+  ブラウザーによる Sheets の直接読み取りと旧 Google ID トークンはサポートしない。
 - 「この端末にログイン状態を保存する」は初期値未チェック。未チェックはタブ単位のセッション保存、
   チェック時は端末内の永続保存を使う。SDK がトークンを更新し、独自の30日期限は設けない。
   明示ログアウト、セッション失効、アカウント無効化、保存データ削除などでは再ログインを必要とする。
-- GAS は管理・閲覧の両プロジェクトに `firebase_auth.gs` を配置し、`AUTH_PROVIDER=firebase` と
+- GAS は管理・閲覧の両プロジェクトに `firebase_auth.gs` を配置し、
   `FIREBASE_PROJECT_ID`・`FIREBASE_API_KEY` を設定する。トークンを Google の `accounts:lookup` に照会して検証し、
   Registry の有効状態・ACL・管理者許可一覧による認可を引き続き行う。
-- 測定データの保存先は変更しない。情報管理の承認後に、[切替手順](docs/03_pages_deploy.md#firebase-authentication任意)に従い本番へ適用する。
+- 測定データの保存先は変更しない。情報管理の承認後に、[切替手順](docs/03_pages_deploy.md#切替確認切り戻し)に従い本番へ適用する。
 
 ## 7. フロントエンド
 
@@ -430,7 +414,7 @@ Firebase のログイン成功・認証ユーザー作成とは別で、未登�
 
 | 系統 | 書き手 | 場所 |
 | --- | --- | --- |
-| `remote-ftp` | Python on GitHub Actions | `scripts/ingest_ftp.py`（既存） |
+| `remote-ftp` | 廃止 | 閲覧・エクスポートのみ継続 |
 | `m5stack` | GAS WebApp | `gas/m5stack_receiver.gs` |
 | `mechatrax` | GAS WebApp + AMeDAS フェッチャ | `gas/mechatrax_receiver.gs`（新規）, `gas/amedas_fetcher.gs`（新規） |
 | `pc-serial` | GAS WebApp | `gas/pc_serial_receiver.gs` |
@@ -439,10 +423,10 @@ Firebase のログイン成功・認証ユーザー作成とは別で、未登�
 - 書込スプレッドシートの ID は GAS の `Script Properties` に保持（リポジトリには出さない）。
 - M5Stack / Mechatrax の **既存運用スプレッドシートに後付けで追記する**ことも可能（GAS を当該スプレッドシートに紐付けて公開）。
 
-### 9.1 アラート機能（センサ異常・電池残量低下・データ受信停止）
+### 9.1 旧 FTP アラートの記録形式
 
-FTP 取り込み時にアラート条件を検知し、同じスプレッドシートの `alerts` シートに書き込む。
-GAS トリガー（`gas/alert_mailer.gs`）が `alerts` シートを監視し、新規行を検知してメール送信する。
+以下は旧 FTP データの読み解き用。旧取り込みの終了に伴い、新規アラートは生成しない。
+残っている `processNewAlerts` トリガーは、[停止手順](docs/02_github_actions.md#旧-ftp-運用の停止)を参照。
 
 #### 異常の継続・復旧と通知頻度
 
@@ -451,7 +435,7 @@ GAS トリガー（`gas/alert_mailer.gs`）が `alerts` シートを監視し、
 - 正常な値に戻った時は `recovery` として復旧を通知する。復旧後の再発や、別センサ・別項目の異常は新たに通知する。欠測・非数値は復旧とは扱わない。
 - 継続中の異常も日本時間の暦日ごとに1回、`ongoing_<元のalert_type>`（例: `ongoing_low_battery`）として通知する。その日に同じ異常の新規発生または継続通知を `alerts` に登録済みなら、追加の継続通知はしない。送信待ち（`status=new`）も登録済みとして扱う。
 - 継続判定は最新の有効な測定値に基づくため、新しい測定行がない取り込みでも日次通知する。初回適用時、既存の異常が当日未通知なら継続通知する。
-- 日次通知は既存の毎日09:30 JSTの取り込みジョブで判定し、その後GASのトリガーで送信する。ジョブが実行・成功しなかった日は送信されない。24時間間隔の制限ではなく、JSTで日付が変わると次の通知対象になる。
+- 日次通知は旧来の取り込みジョブ（09:30 JST）で判定していた。24時間間隔ではなく、JST の日付を基準とする。
 - 件名・本文は **新規発生 → 復旧 → 継続中** の順に表示し、重要な変化が継続情報に埋もれないようにする。GAS送信・SMTP直接送信とも同じ順序とする。
 - データ受信停止（`data_missing`）は、以下の最終受信時刻に基づく別の重複抑止方式を維持する。
 
@@ -503,10 +487,10 @@ GAS トリガー（`gas/alert_mailer.gs`）が `alerts` シートを監視し、
 | `details` | string | 詳細メッセージ |
 | `status` | `new` / `sent` | GAS が送信済みにすると `sent` に変わる |
 
-#### メール送信フロー
+#### 旧メール送信フロー
 
 ```
- ingest_ftp.py                  Spreadsheet (alerts sheet)          GAS (alert_mailer.gs)
+ 旧 FTP 取り込み                Spreadsheet (alerts sheet)          GAS (alert_mailer.gs)
  ─────────────                  ──────────────────────────          ─────────────────────
   check_alerts() ─ 検知 ──────► append rows (status=new) ──────►  processNewAlerts()
                                                                     │ MailApp.sendEmail()
@@ -517,7 +501,6 @@ GAS トリガー（`gas/alert_mailer.gs`）が `alerts` シートを監視し、
 - メールはスプレッドシートのオーナーアカウントから送信される（追加認証情報不要）。
 - 送信先は GAS の Script Property `ALERT_TO` に設定。
 - オプションとして SMTP 直接送信にも対応（`ALERT_SMTP_*` 環境変数設定時）。
-- 通知頻度・表示順の改善を適用する際は、Pythonの変更に加えて、既存のApps Scriptプロジェクトの `gas/alert_mailer.gs` も更新する。既存シートの列追加・トリガー追加は不要。
 
 ### 9.2 個人向け測定値通知
 
@@ -547,39 +530,23 @@ FCM に渡す通知データにはメールアドレス、機器名、測定値�
 
 | Workflow | トリガ | 内容 |
 | --- | --- | --- |
-| `ingest-ftp.yml` | `schedule: cron 30 0 * * *`（UTC = 09:30 JST）& `workflow_dispatch` | `remote-ftp` 系統のみ実行 |
 | `deploy-pages.yml` | `push: main` の `web/**` | `web/` をビルドして Pages にデプロイ |
 | `ci.yml` | PR / push to main | Python pytest + frontend `npm test` + lint + PII 語句チェック |
 
 ## 11. Secrets / Variables
 
-### GitHub Secrets
-
-| Key | 用途 |
-| --- | --- |
-| `FTP_HOST` / `FTP_USER` / `FTP_PASS` / `FTP_DIR` | `remote-ftp` 系統の FTP 接続 |
-| `GOOGLE_SERVICE_ACCOUNT_JSON` | レジストリ書込 / `remote-ftp` データ書込 |
-| `REGISTRY_SPREADSHEET_ID` | レジストリ Spreadsheet ID |
-| `FTP_SPREADSHEET_ID` | `remote-ftp` 実データ Spreadsheet ID |
-| `DRIVE_BACKUP_FOLDER_ID` | （任意）バックアップ先フォルダ |
-| `INGEST_FILTER_START` | データ取り込み開始日（ISO-8601 with offset） |
-| `FTP_SITE_LATITUDE` / `FTP_SITE_LONGITUDE` | （任意）圧場座標。設定時は Open-Meteo から気象データを取得・付与 |
-| `ALERT_SMTP_HOST` / `ALERT_SMTP_PORT` / `ALERT_SMTP_USER` / `ALERT_SMTP_PASS` | （任意）SMTP 直接送信を使う場合のみ |
-| `ALERT_FROM` / `ALERT_TO` | （任意）SMTP メール送信元/先。Sheets+GAS 方式を使う場合は不要 |
+旧 FTP 取り込み用の GitHub Secrets は不要。既存の資格情報の扱いは [停止手順](docs/02_github_actions.md#旧-ftp-運用の停止)を参照。
 
 ### Vite ビルド時 Variables（公開許容）
 
 | Variable | 用途 |
 | --- | --- |
-| `VITE_AUTH_PROVIDER` | `firebase` または `google`。未設定は従来方式の `google` |
 | `VITE_FIREBASE_API_KEY` | Firebase Web アプリの API キー。Firebase で必須 |
 | `VITE_FIREBASE_PROJECT_ID` | Firebase プロジェクト ID。Firebase で必須 |
 | `VITE_FIREBASE_AUTH_DOMAIN` | Firebase 認証ドメイン。Firebase で必須 |
-| `VITE_GOOGLE_CLIENT_ID` | 従来認証の GIS クライアント ID |
-| `VITE_REGISTRY_SPREADSHEET_ID` | 従来の直接読み取りで必要なレジストリ ID。Proxy の参照先は GAS 側で指定 |
 | `VITE_BASE_PATH` | GitHub Pages のサブパス（例: `/soil-sensor-data-monitoring/`） |
 | `VITE_GAS_ADMIN_URL` | 管理書込 GAS WebApp URL（任意） |
-| `VITE_GAS_PROXY_URL` | Read Proxy WebApp URL。Firebase・Mechatrax で必須、従来認証でも推奨 |
+| `VITE_GAS_PROXY_URL` | Read Proxy WebApp の HTTPS URL（必須） |
 
 > 実データの Spreadsheet ID はビルド時には埋め込まない。レジストリから動的に取得する。
 
@@ -592,8 +559,7 @@ FCM に渡す通知データにはメールアドレス、機器名、測定値�
 
 ## 13. 既存運用スプレッドシートの取り込み手順（運用ノート）
 
-1. Proxy では案件主に依頼して対象スプレッドシートを **閲覧 GAS の実行者** に共有してもらう。
-   FTP の書き込み用サービスアカウントへの共有とは別。従来の直接読み取りでは全閲覧者への共有が必要。
+1. 案件主に依頼して対象スプレッドシートを **閲覧 GAS の実行者** に共有してもらう。一般閲覧者には直接共有しない。
 2. レジストリ `sources` に行を追加（`schemaType` を選び、`spreadsheetId` / `sheetName` / `headerRow` / `accessMode` を入力）。
 3. レジストリ `acl` に閲覧者を追加。
 4. SPA を再読み込みして `sources` ドロップダウンに表示されることを確認。

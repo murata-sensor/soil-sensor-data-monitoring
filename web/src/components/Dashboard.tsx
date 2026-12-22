@@ -11,7 +11,7 @@ import { ResponsiveGridLayout, useContainerWidth, type Layout, type LayoutItem }
 import "react-grid-layout/css/styles.css";
 import {
   loadAllRegistry, loadDataSource, loadSourceEvents, getSheetNames,
-  resolveAllowedSources, canAccessSource, RegistryAccessDeniedError, UserNotRegisteredError,
+  resolveAllowedSources, UserNotRegisteredError,
 } from "../api/sheets";
 import { useApp } from "../store";
 import {
@@ -22,7 +22,7 @@ import {
 } from "../types";
 import type { NormalizedRow } from "../adapters";
 import { applyDeviceReplacements, applyReplacementsToLayout, type DeviceReplacement } from "../deviceReplacements";
-import { ConsentRequiredError, requestConsentToken, signOut } from "../auth/google";
+import { signOut } from "../auth/google";
 import {
   type DateRangeType, type DeviceColorMap, type LayoutPreset,
   type PanelSettings, type UserChartPanel, type UserSettings,
@@ -111,9 +111,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [unregistered, setUnregistered] = useState(false);
-  const [accessDenied, setAccessDenied] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [needsConsent, setNeedsConsent] = useState(false);
   const [settings, setSettingsState] = useState<UserSettings | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showCropSeasonSettings, setShowCropSeasonSettings] = useState(false);
@@ -168,10 +166,6 @@ export default function Dashboard() {
   }, [user]);
 
   const ftpSheetName = settings?.ftpSheetName ?? "sensor_raw";
-  const proxyRegistry = Boolean(import.meta.env.VITE_GAS_PROXY_URL);
-  // Direct mode still refreshes client-side permissions on selection changes.
-  const registrySourceId = proxyRegistry ? null : selectedSourceId;
-  const registrySheetName = proxyRegistry ? null : ftpSheetName;
 
   useEffect(() => {
     setAllowed([]);
@@ -182,7 +176,6 @@ export default function Dashboard() {
     setSheetNames([]);
     setIsAdmin(false);
     setUnregistered(false);
-    setAccessDenied(false);
     setError(null);
     setShowBatteryNotifications(false);
     setBatteryMonitoring(false);
@@ -195,7 +188,7 @@ export default function Dashboard() {
     if (registryRetry.current !== null) clearTimeout(registryRetry.current);
     registryRetry.current = null;
     setRegistryLoading(true);
-    setNeedsConsent(false); setError(null);
+    setError(null);
     try {
       const { sources: src, users, acl, theme: t, layouts: lays, batteryMonitoring: batteryEnabled } =
         await loadAllRegistry(user.idToken);
@@ -206,15 +199,7 @@ export default function Dashboard() {
       const me = users.find((u) => u.email.toLowerCase() === user.email.toLowerCase());
       if (!me || !me.enabled) { setUnregistered(true); return; }
       setIsAdmin(me.role === "admin");
-      const candidates = resolveAllowedSources(user.email, src, users, acl);
-      // Proxy registry reads already enforce access. Measurement reads also
-      // recheck it, so individual Drive probes are only needed in direct mode.
-      const list = proxyRegistry ? candidates : (await Promise.all(
-        candidates.map(async (source) => ({
-          source, accessible: await canAccessSource(source, user.idToken),
-        })),
-      )).filter((result) => result.accessible).map((result) => result.source);
-      if (!isCurrent()) return;
+      const list = resolveAllowedSources(user.email, src, users, acl);
       setAllowed(list);
       // Use persisted sourceId if Zustand store hasn't been updated yet (first load)
       const currentSourceId = useApp.getState().selectedSourceId;
@@ -228,11 +213,7 @@ export default function Dashboard() {
       }
     } catch (e) {
       if (!isCurrent()) return;
-      if (e instanceof ConsentRequiredError) {
-        setNeedsConsent(true);
-      } else if (e instanceof RegistryAccessDeniedError) {
-        setAccessDenied(true);
-      } else if (e instanceof UserNotRegisteredError) {
+      if (e instanceof UserNotRegisteredError) {
         setUnregistered(true);
       } else {
         const msg = String(e);
@@ -257,7 +238,7 @@ export default function Dashboard() {
       if (registryRetry.current !== null) clearTimeout(registryRetry.current);
       registryRetry.current = null;
     };
-  }, [user, setTheme, setSelectedSource, proxyRegistry, registrySourceId, registrySheetName]);
+  }, [user, setTheme, setSelectedSource]);
 
   useEffect(() => {
     if (!user || !selectedSourceId) {
@@ -321,7 +302,7 @@ export default function Dashboard() {
     let active = true;
     const isCurrent = () => active && useApp.getState().user === user
       && useApp.getState().selectedSourceId === selected.sourceId;
-    getSheetNames(selected, user?.idToken)
+    getSheetNames(selected, user.idToken)
       .then((names) => {
         if (!isCurrent()) return;
         setSheetNames(names);
@@ -332,7 +313,11 @@ export default function Dashboard() {
           updateSettings({ ftpSheetName: fallback });
         }
       })
-      .catch(() => { if (isCurrent()) setSheetNames([]); });
+      .catch((cause) => {
+        if (!isCurrent()) return;
+        setSheetNames([]);
+        setError(String(cause));
+      });
     return () => { active = false; };
   }, [selected, user?.idToken, ftpSheetName]);
 
@@ -764,51 +749,6 @@ export default function Dashboard() {
     });
   }, [settings, updateSettings]);
 
-  if (needsConsent) {
-    return (
-      <div className="p-10 text-center">
-        <p className="mb-4 text-slate-700">
-          Google スプレッドシートへのアクセス許可が必要です。<br />
-          下のボタンをクリックして許可してください。<br />
-          <span className="text-xs text-slate-500">（一度許可すれば通常は自動接続しますが、ブラウザの設定やセッション切れにより再度表示される場合があります）</span>
-        </p>
-        <button
-          className="px-6 py-2 rounded bg-blue-600 text-white font-semibold hover:bg-blue-700"
-          onClick={async () => {
-            try {
-              await requestConsentToken();
-              setNeedsConsent(false);
-              loadRegistry();
-            } catch (e) {
-              setError(String(e));
-            }
-          }}
-        >
-          スプレッドシートへのアクセスを許可
-        </button>
-        {error && <p className="mt-4 text-rose-600 text-sm">{error}</p>}
-      </div>
-    );
-  }
-
-  if (accessDenied) {
-    return (
-      <div className="p-10 text-center space-y-3">
-        <p className="text-rose-600 font-semibold">スプレッドシートへのアクセス権がありません</p>
-        <p className="text-sm text-slate-600">
-          このアカウント ({user?.email}) には Registry スプレッドシートの閲覧権限がありません。<br />
-          管理者にスプレッドシートの共有設定を確認してもらってください。
-        </p>
-        <button
-          onClick={() => { signOut(); setUser(null); }}
-          className="mt-2 px-4 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 text-sm"
-        >
-          サインアウト
-        </button>
-      </div>
-    );
-  }
-
   if (unregistered) {
     return (
       <div className="p-10 text-center text-rose-600">
@@ -858,7 +798,7 @@ export default function Dashboard() {
               className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 sm:px-3 sm:text-sm">
               表示設定
             </button>
-            {proxyRegistry && user && selected && (
+            {user && selected && (
               <button type="button" ref={batteryNotificationsButton} aria-expanded={showBatteryNotifications}
                 aria-controls={showBatteryNotifications ? "battery-notification-settings" : undefined}
                 onClick={() => setShowBatteryNotifications((open) => !open)}
@@ -1125,7 +1065,7 @@ export default function Dashboard() {
         </div>
       </header>
 
-      {showBatteryNotifications && proxyRegistry && user && selected && (
+      {showBatteryNotifications && user && selected && (
         <BatteryNotificationSettings key={JSON.stringify(["battery-settings", user.email, selected.sourceId])}
           source={selected} user={user} monitoringAvailable={batteryMonitoring} deviceNames={deviceNames}
           onSaved={() => setBatteryWarningsRevision((revision) => revision + 1)} onClose={() => {

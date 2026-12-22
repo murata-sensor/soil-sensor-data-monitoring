@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useState } from "react";
 
 interface TestUser {
   uid: string;
@@ -56,7 +56,6 @@ function user(email = "viewer@example.test", uid = "synthetic-uid"): TestUser {
 
 beforeEach(() => {
   issuedAt = Math.floor(Date.now() / 1000);
-  vi.stubEnv("VITE_AUTH_PROVIDER", "firebase");
   vi.stubEnv("VITE_FIREBASE_API_KEY", "synthetic-key");
   vi.stubEnv("VITE_FIREBASE_PROJECT_ID", "synthetic-project");
   vi.stubEnv("VITE_FIREBASE_AUTH_DOMAIN", "synthetic-project.firebaseapp.com");
@@ -83,9 +82,9 @@ afterEach(() => {
   vi.resetModules();
 });
 
-async function gate(strict = false) {
-  const { default: LoginGate } = await import("../components/LoginGate");
-  const contents = <LoginGate><p>synthetic-private-screen</p></LoginGate>;
+async function gate(strict = false, children = <p>synthetic-private-screen</p>) {
+  const { default: FirebaseLoginGate } = await import("../components/FirebaseLoginGate");
+  const contents = <FirebaseLoginGate>{children}</FirebaseLoginGate>;
   return render(strict ? <StrictMode>{contents}</StrictMode> : contents);
 }
 
@@ -126,7 +125,6 @@ describe("Firebase login persistence and renewal", () => {
     expect(sdk.instance.currentUser.getIdToken).toHaveBeenCalledWith();
     expect(sdk.signInWithPopup).not.toHaveBeenCalled();
     expect(sdk.setPersistence).not.toHaveBeenCalled();
-    await expect(auth.getAccessToken()).rejects.toThrow("VITE_GAS_PROXY_URL");
   });
 
   it("does not delete the persisted session on a transient token refresh failure", async () => {
@@ -180,6 +178,25 @@ describe("Firebase login persistence and renewal", () => {
     expect(view.getByRole("checkbox")).not.toBeChecked();
   });
 
+  it.each([
+    ["other@example.test", "other-uid", "empty"],
+    ["VIEWER@example.test", "synthetic-uid", "synthetic-private-draft"],
+  ])("isolates drafts when Firebase changes identity to %s", async (email, uid, expected) => {
+    function Draft() {
+      const [value, setValue] = useState("empty");
+      return <button onClick={() => setValue("synthetic-private-draft")}>{value}</button>;
+    }
+
+    sdk.instance.currentUser = user();
+    const view = await gate(false, <Draft />);
+    fireEvent.click(await view.findByRole("button", { name: "empty" }));
+    await act(async () => {
+      sdk.instance.currentUser = user(email, uid);
+      sdk.deliver(sdk.instance.currentUser);
+    });
+    expect(view.getByRole("button").textContent).toBe(expected);
+  });
+
   it("resets the remember-device choice after logout", async () => {
     const view = await gate();
     fireEvent.click(view.getByRole("checkbox"));
@@ -222,12 +239,17 @@ describe("Firebase login persistence and renewal", () => {
     expect(view.queryByText("synthetic-private-screen")).not.toBeInTheDocument();
   });
 
-  it("shows configuration errors instead of silently using the old login flow", async () => {
-    vi.stubEnv("VITE_GAS_PROXY_URL", "");
+  it.each([
+    ["VITE_FIREBASE_PROJECT_ID", "", "設定が不足"],
+    ["VITE_GAS_PROXY_URL", " ", "設定が不足"],
+    ["VITE_GAS_PROXY_URL", "http://example.test/exec", "HTTPS URL"],
+  ])("refuses to open login with invalid %s", async (name, value, message) => {
+    vi.stubEnv(name, value);
     const view = await gate();
-    expect(view.getByRole("alert")).toHaveTextContent("設定が不足");
+    expect(view.getByRole("alert")).toHaveTextContent(message);
     expect(sdk.initializeApp).not.toHaveBeenCalled();
     expect(sdk.signInWithPopup).not.toHaveBeenCalled();
+    expect(view.queryByText("synthetic-private-screen")).not.toBeInTheDocument();
   });
 
   it("reports popup cancellation and allows retry", async () => {

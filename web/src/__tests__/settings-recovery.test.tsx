@@ -32,7 +32,6 @@ function fixture(stored: Record<string, unknown>, sourceId = defaultSource.sourc
     acl: [{ email, sourceId: source.sourceId, permission: "read" }],
     theme: DEFAULT_THEME, layouts: [],
   });
-  vi.spyOn(api, "canAccessSource").mockResolvedValue(true);
   vi.spyOn(api, "loadDataSource").mockResolvedValue({ source, rows: [] });
   vi.spyOn(api, "loadSourceEvents").mockResolvedValue({ events: [], replacements: [] });
   useApp.getState().setUser({ email, idToken: "synthetic-token" });

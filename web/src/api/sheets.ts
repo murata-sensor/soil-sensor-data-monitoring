@@ -1,13 +1,9 @@
 /**
- * Sheets API access layer.
- *
- * - `readRegistry()` reads the registry spreadsheet (sources/users/acl/theme/layouts).
- * - `loadDataSource(source)` reads one data-source spreadsheet via direct or proxy
- *   mode and runs the matching schema adapter.
- * - `loadSourceEvents(source)` reads events from the data-source spreadsheet's `events` tab.
+ * Read the registry and measurement sheets through the authorized GAS proxy.
  */
 
-import { getAccessToken, getValidIdToken } from "../auth/google";
+import { getValidIdToken } from "../auth/google";
+import { requireProxyUrl } from "../releaseConfig";
 import { isSchemaType, toNormalized, type NormalizedRow } from "../adapters";
 import type { DeviceReplacement } from "../deviceReplacements";
 import { parseTs } from "../settings";
@@ -17,38 +13,14 @@ import type {
 import type { LayoutConfig } from "../layoutConfig";
 import { parseLayoutConfig, parseThemeConfig } from "../configValidation";
 
-const REGISTRY_ID = import.meta.env.VITE_REGISTRY_SPREADSHEET_ID;
-const PROXY_URL = import.meta.env.VITE_GAS_PROXY_URL;
-
-export class RegistryAccessDeniedError extends Error {
-  constructor(range: string) {
-    super(`スプレッドシートへのアクセス権がありません (${range})`);
-    this.name = "RegistryAccessDeniedError";
-  }
-}
-
-async function sheetsGet(spreadsheetId: string, range: string): Promise<string[][]> {
-  const MAX_RETRIES = 3;
-  let delay = 1000; // initial backoff 1s
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-    const token = await getAccessToken();
-    const url =
-      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}` +
-      `/values/${encodeURIComponent(range)}`;
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-    if (res.status === 429 && attempt < MAX_RETRIES) {
-      await new Promise((r) => setTimeout(r, delay));
-      delay *= 2;
-      continue;
-    }
-    if (!res.ok) {
-      if (res.status === 403) throw new RegistryAccessDeniedError(range);
-      throw new Error(`Sheets API ${res.status} on ${range}`);
-    }
-    const json = (await res.json()) as { values?: string[][] };
-    return json.values ?? [];
-  }
-  throw new Error(`Sheets API 429 on ${range} (retries exhausted)`);
+async function postProxy<T>(idToken: string, body: Record<string, string | undefined>) {
+  const url = requireProxyUrl(import.meta.env.VITE_GAS_PROXY_URL);
+  const response = await fetch(url, {
+    method: "POST",
+    body: JSON.stringify({ ...body, idToken: await getValidIdToken(idToken) }),
+  });
+  if (!response.ok) throw new Error(`proxy ${response.status}`);
+  return await response.json() as T & { ok: boolean; error?: string };
 }
 
 function toObjects<T>(values: string[][]): T[] {
@@ -77,11 +49,6 @@ function normalizeSourceId(value: string | undefined): string {
 
 // ─── registry reads ─────────────────────────────────────────────────────────
 
-export async function readRegistry(range: string): Promise<string[][]> {
-  if (!REGISTRY_ID) throw new Error("VITE_REGISTRY_SPREADSHEET_ID is not set");
-  return sheetsGet(REGISTRY_ID, range);
-}
-
 /** Result of loading all registry sheets at once. */
 export interface RegistryData {
   sources: SourceRow[];
@@ -92,35 +59,16 @@ export interface RegistryData {
   batteryMonitoring?: boolean;
 }
 
-/**
- * Use the server-filtered registry whenever a proxy is configured.
- */
 export async function loadAllRegistry(idToken: string): Promise<RegistryData> {
-  if (PROXY_URL) return loadRegistryViaProxy(idToken);
-  const [src, users, acl, t, lays] = await Promise.all([
-    loadSources(), loadUsers(), loadAcl(), loadTheme(), loadLayouts(),
-  ]);
-  return { sources: src, users, acl, theme: t, layouts: lays };
-}
-
-async function loadRegistryViaProxy(idToken: string): Promise<RegistryData> {
-  if (!PROXY_URL) throw new Error("VITE_GAS_PROXY_URL is not set");
-  const res = await fetch(PROXY_URL, {
-    method: "POST",
-    body: JSON.stringify({ idToken: await getValidIdToken(idToken), action: "registry" }),
-  });
-  if (!res.ok) throw new Error(`proxy ${res.status}`);
-  const json = (await res.json()) as {
-    ok: boolean;
-    error?: string;
+  const json = await postProxy<{
     sources?: string[][];
     users?: string[][];
     acl?: string[][];
     theme?: string[][];
     layouts?: string[][];
     batteryMonitoring?: boolean;
-  };
-  if (!json.ok) {
+  }>(idToken, { action: "registry" });
+  if (json.ok !== true) {
     if (json.error === "user_not_registered") {
       throw new UserNotRegisteredError();
     }
@@ -143,22 +91,12 @@ export class UserNotRegisteredError extends Error {
   }
 }
 
-export async function loadUsers(): Promise<UserRow[]> {
-  const raw = toObjects<Record<string, string>>(await readRegistry("users!A1:Z"));
-  return parseUsers(raw);
-}
-
 function parseUsers(raw: Record<string, string>[]): UserRow[] {
   return raw.map((r) => ({
     email: normalizeEmail(r.email),
     role: ((r.role || "viewer").trim().toLowerCase() as UserRow["role"]),
     enabled: parseBool(r.enabled),
   })).filter((u) => u.email);
-}
-
-export async function loadSources(): Promise<SourceRow[]> {
-  const raw = toObjects<Record<string, string>>(await readRegistry("sources!A1:Z"));
-  return parseSources(raw);
 }
 
 function parseSources(raw: Record<string, string>[]): SourceRow[] {
@@ -184,11 +122,6 @@ function parseSources(raw: Record<string, string>[]): SourceRow[] {
       enabled: parseBool(r.enabled), notes: r.notes || undefined,
     }];
   });
-}
-
-export async function loadAcl(): Promise<AclRow[]> {
-  const raw = toObjects<Record<string, string>>(await readRegistry("acl!A1:Z"));
-  return parseAcl(raw);
 }
 
 function parseAcl(raw: Record<string, string>[]): AclRow[] {
@@ -228,22 +161,9 @@ export function parseSourceEvents(values: string[][]): { events: EventRow[]; rep
  */
 export async function loadSourceEvents(
   source: SourceRow,
-  idToken?: string,
+  idToken: string,
 ): Promise<{ events: EventRow[]; replacements: DeviceReplacement[] }> {
-  try {
-    const values = PROXY_URL || source.accessMode === "proxy"
-      ? await readProxy(source, idToken || "", "events")
-      : await sheetsGet(source.spreadsheetId, "events!A1:Z");
-    return parseSourceEvents(values);
-  } catch {
-    // events tab may not exist — that's fine
-    return { events: [], replacements: [] };
-  }
-}
-
-export async function loadTheme(): Promise<Theme | null> {
-  const rows = await readRegistry("theme!A1:B");
-  return parseTheme(rows);
+  return parseSourceEvents(await readProxy(source, idToken, "events"));
 }
 
 function parseTheme(rows: string[][]): Theme | null {
@@ -251,16 +171,6 @@ function parseTheme(rows: string[][]): Theme | null {
   const json = rows[1]?.[1];
   if (!json) return null;
   try { return parseThemeConfig(JSON.parse(json)); } catch { return null; }
-}
-
-export async function loadLayouts(): Promise<LayoutConfig[]> {
-  try {
-    const rows = await readRegistry("layouts!A1:C");
-    return parseLayouts(rows);
-  } catch {
-    // layouts sheet may not exist
-    return [];
-  }
 }
 
 export function parseLayouts(rows: string[][]): LayoutConfig[] {
@@ -286,88 +196,29 @@ export interface DataSourceResult {
   rows: NormalizedRow[];
 }
 
-/**
- * Fetch the list of sheet tab names for a spreadsheet.
- * Filters out tabs whose name starts with "_".
- */
-export async function getSheetNames(source: SourceRow, idToken?: string): Promise<string[]> {
-  if (PROXY_URL || source.accessMode === "proxy") {
-    if (!PROXY_URL) throw new Error("VITE_GAS_PROXY_URL is not set for proxy access");
-    const response = await fetch(PROXY_URL, {
-      method: "POST",
-      body: JSON.stringify({ idToken: await getValidIdToken(idToken || ""), action: "sheetNames", sourceId: source.sourceId }),
-    });
-    if (!response.ok) throw new Error(`proxy ${response.status}`);
-    const result = await response.json() as { ok: boolean; names?: string[]; error?: string };
-    if (!result.ok) throw new Error(result.error || "proxy denied");
-    return result.names ?? [];
-  }
-  const token = await getAccessToken();
-  const url =
-    `https://sheets.googleapis.com/v4/spreadsheets/${source.spreadsheetId}` +
-    `?fields=sheets.properties.title`;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-  if (!res.ok) throw new Error(`Sheets API ${res.status} fetching sheet names`);
-  const json = (await res.json()) as {
-    sheets?: { properties?: { title?: string } }[];
-  };
-  const names = (json.sheets ?? [])
-    .map((s) => s.properties?.title ?? "")
-    .filter((name) => name && !name.startsWith("_") && name !== "alerts" && name !== "alert_rules" && name !== "events");
-  return names;
-}
-
-/**
- * Check whether the current user can read a source sheet.
- * Uses a minimal range read to avoid loading full datasets.
- */
-export async function canAccessSource(
-  source: SourceRow,
-  idToken?: string,
-  options?: { sheetNameOverride?: string },
-): Promise<boolean> {
-  try {
-    const sheetName = (options?.sheetNameOverride || source.sheetName).trim();
-    const headerRow = Math.max(1, Number(source.headerRow) || 1);
-    if (PROXY_URL || source.accessMode === "proxy" || source.schemaType === "mechatrax") {
-      await readProxy(source, idToken || "", sheetName);
-      return true;
-    }
-    await sheetsGet(source.spreadsheetId, `${sheetName}!A${headerRow}:A${headerRow}`);
-    return true;
-  } catch (e) {
-    if (e instanceof RegistryAccessDeniedError) return false;
-    throw e;
-  }
-}
-
-async function readDirect(src: SourceRow, sheetNameOverride?: string): Promise<string[][]> {
-  // Read from headerRow downwards so the adapter receives the header as row 0.
-  const sheetName = (sheetNameOverride || src.sheetName).trim();
-  const range = `${sheetName}!A${src.headerRow}:ZZ`;
-  return sheetsGet(src.spreadsheetId, range);
+export async function getSheetNames(source: SourceRow, idToken: string): Promise<string[]> {
+  const result = await postProxy<{ names?: string[] }>(idToken, { action: "sheetNames", sourceId: source.sourceId });
+  if (result.ok !== true) throw new Error(result.error || "proxy denied");
+  return result.names ?? [];
 }
 
 async function readProxy(src: SourceRow, idToken: string, sheetNameOverride?: string): Promise<string[][]> {
-  if (!PROXY_URL) throw new Error("VITE_GAS_PROXY_URL is not set for proxy access");
-  const res = await fetch(PROXY_URL, {
-    method: "POST",
-    body: JSON.stringify({ idToken: await getValidIdToken(idToken), sourceId: src.sourceId, sheetName: sheetNameOverride || undefined }),
+  const json = await postProxy<{ values?: string[][] }>(idToken, {
+    sourceId: src.sourceId, sheetName: sheetNameOverride || undefined,
   });
-  if (!res.ok) throw new Error(`proxy ${res.status}`);
-  const json = (await res.json()) as { ok: boolean; error?: string; values?: string[][] };
-  if (!json.ok) throw new Error(json.error || "proxy denied");
+  if (json.ok !== true) {
+    if (sheetNameOverride === "events" && json.error === "sheetName not found") return [];
+    throw new Error(json.error || "proxy denied");
+  }
   return json.values ?? [];
 }
 
 export async function loadDataSource(
   source: SourceRow,
-  idToken?: string,
+  idToken: string,
   options?: { sheetNameOverride?: string },
 ): Promise<DataSourceResult> {
-  const values = PROXY_URL || source.accessMode === "proxy" || source.schemaType === "mechatrax"
-    ? await readProxy(source, idToken || "", options?.sheetNameOverride)
-    : await readDirect(source, options?.sheetNameOverride);
+  const values = await readProxy(source, idToken, options?.sheetNameOverride);
   return { source, rows: toNormalized(source.schemaType, values) };
 }
 

@@ -3,7 +3,6 @@ import { DEFAULT_THEME, type Theme } from "../types";
 import type { LayoutConfig } from "../layoutConfig";
 
 vi.mock("../auth/google", () => ({
-  getAccessToken: vi.fn(async () => "synthetic-access"),
   getValidIdToken: vi.fn(async (token: string) => token),
 }));
 
@@ -35,7 +34,7 @@ afterEach(() => {
 });
 
 async function api() {
-  vi.stubEnv("VITE_REGISTRY_SPREADSHEET_ID", "synthetic-registry");
+  vi.stubEnv("VITE_GAS_PROXY_URL", "https://example.test/proxy");
   return import("../api/sheets");
 }
 
@@ -45,9 +44,9 @@ function layoutRows(value: unknown): string[][] {
 
 async function loadTheme(value: unknown) {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-    ok: true, json: async () => ({ values: [["themeId", "json"], ["synthetic-theme", JSON.stringify(value)]] }),
+    ok: true, json: async () => ({ ok: true, theme: [["themeId", "json"], ["synthetic-theme", JSON.stringify(value)]] }),
   }));
-  return (await api()).loadTheme();
+  return (await (await api()).loadAllRegistry("synthetic-token")).theme;
 }
 
 describe("Registry display configuration validation", () => {

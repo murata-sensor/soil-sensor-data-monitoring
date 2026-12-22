@@ -32,8 +32,8 @@ const sources: SourceRow[] = ["first", "second", "denied"].map((id) => ({
   siteId: "synthetic-site", tz: "Asia/Tokyo", accessMode: "direct", enabled: true,
 }));
 
-function fixture(proxy = true, ftp = false, noAllowedSources = false) {
-  vi.stubEnv("VITE_GAS_PROXY_URL", proxy ? "https://example.test/proxy" : "");
+function fixture(ftp = false, noAllowedSources = false) {
+  vi.stubEnv("VITE_GAS_PROXY_URL", "https://example.test/proxy");
   localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify({ dateRange: { type: "all" } }));
   useApp.getState().setSelectedSource(null);
   const list = sources.map((source, index) => ftp && index === 0
@@ -45,12 +45,11 @@ function fixture(proxy = true, ftp = false, noAllowedSources = false) {
     theme: DEFAULT_THEME, layouts: [],
   };
   const loadRegistry = vi.spyOn(api, "loadAllRegistry").mockResolvedValue(registry);
-  const preflight = vi.spyOn(api, "canAccessSource").mockResolvedValue(true);
   const data = vi.spyOn(api, "loadDataSource").mockImplementation(async (source) => ({ source, rows: [] }));
   const events = vi.spyOn(api, "loadSourceEvents").mockResolvedValue({ events: [], replacements: [] });
   vi.spyOn(api, "getSheetNames").mockResolvedValue(["sensor_raw", "sensor_2025"]);
   useApp.getState().setUser({ email, idToken: "synthetic-token" });
-  return { registry, loadRegistry, preflight, data, events, view: () => render(<Dashboard />) };
+  return { registry, loadRegistry, data, events, view: () => render(<Dashboard />) };
 }
 
 function setCropSeasonSettings(sourceId: string, cropSeasonSettings: CropSeasonSettings) {
@@ -620,7 +619,7 @@ describe("dashboard loading without redundant source reads", () => {
   });
 
   it("finishes loading and explains when no data sources are available", async () => {
-    const { view } = fixture(true, false, true);
+    const { view } = fixture(false, true);
     const screen = view();
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "利用できるデータソースがありません" })).toBeInTheDocument();
@@ -629,32 +628,32 @@ describe("dashboard loading without redundant source reads", () => {
   });
 
   it("loads only the selected source after the proxy has authorized the registry", async () => {
-    const { view, loadRegistry, preflight, data, events } = fixture();
+    const { view, loadRegistry, data, events } = fixture();
     const screen = view();
     await settled();
-    expect({ registry: loadRegistry.mock.calls.length, preflight: preflight.mock.calls.length,
+    expect({ registry: loadRegistry.mock.calls.length,
       data: data.mock.calls.length, events: events.mock.calls.length })
-      .toEqual({ registry: 1, preflight: 0, data: 1, events: 1 });
+      .toEqual({ registry: 1, data: 1, events: 1 });
     expect(data.mock.calls[0][0].sourceId).toBe(sources[0].sourceId);
     expect(screen.queryByRole("option", { name: "Synthetic denied [pc-serial]" })).not.toBeInTheDocument();
   });
 
   it("switches sources without reloading the registry or probing all sources", async () => {
-    const { view, loadRegistry, preflight, data, events } = fixture();
+    const { view, loadRegistry, data, events } = fixture();
     const screen = view();
     await settled();
     vi.clearAllMocks();
     fireEvent.change(screen.getByRole("option", { name: "Synthetic first [pc-serial]" }).closest("select")!,
       { target: { value: sources[1].sourceId } });
     await settled();
-    expect({ registry: loadRegistry.mock.calls.length, preflight: preflight.mock.calls.length,
+    expect({ registry: loadRegistry.mock.calls.length,
       data: data.mock.calls.length, events: events.mock.calls.length })
-      .toEqual({ registry: 0, preflight: 0, data: 1, events: 1 });
+      .toEqual({ registry: 0, data: 1, events: 1 });
     expect(data.mock.calls[0][0].sourceId).toBe(sources[1].sourceId);
   });
 
   it("switches an allowed history tab without reloading the registry or other sources", async () => {
-    const { view, loadRegistry, preflight, data } = fixture(true, true);
+    const { view, loadRegistry, data } = fixture(true);
     const screen = view();
     await settled();
     await waitFor(() => expect(screen.getByRole("option", { name: "sensor_2025" })).toBeInTheDocument());
@@ -663,33 +662,8 @@ describe("dashboard loading without redundant source reads", () => {
       { target: { value: "sensor_2025" } });
     await settled();
     expect(loadRegistry).not.toHaveBeenCalled();
-    expect(preflight).not.toHaveBeenCalled();
     expect(data).toHaveBeenCalledTimes(1);
     expect(data.mock.calls[0][2]).toEqual({ sheetNameOverride: "sensor_2025" });
-  });
-
-  it("retains individual Drive access checks when no proxy is configured", async () => {
-    const { view, loadRegistry, preflight, data } = fixture(false);
-    preflight.mockImplementation(async (source) => source.sourceId === sources[0].sourceId);
-    const screen = view();
-    await settled();
-    expect(loadRegistry).toHaveBeenCalled();
-    expect(preflight).toHaveBeenCalledWith(sources[0], "synthetic-token");
-    expect(preflight).toHaveBeenCalledWith(sources[1], "synthetic-token");
-    expect(data.mock.calls.every(([source]) => source.sourceId === sources[0].sourceId)).toBe(true);
-    expect(screen.queryByRole("option", { name: "Synthetic second [pc-serial]" })).not.toBeInTheDocument();
-  });
-
-  it("keeps registry permissions refreshed when switching sources in direct mode", async () => {
-    const { view, loadRegistry, preflight } = fixture(false);
-    const screen = view();
-    await settled();
-    vi.clearAllMocks();
-    fireEvent.change(screen.getByRole("option", { name: "Synthetic first [pc-serial]" }).closest("select")!,
-      { target: { value: sources[1].sourceId } });
-    await settled();
-    expect(loadRegistry).toHaveBeenCalledTimes(1);
-    expect(preflight).toHaveBeenCalledTimes(2);
   });
 
   it("preserves the latest source selection while the registry request is pending", async () => {

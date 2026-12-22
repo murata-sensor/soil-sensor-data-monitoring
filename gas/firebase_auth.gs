@@ -1,9 +1,11 @@
 /**
- * Copy into BOTH the admin and read-proxy projects when AUTH_PROVIDER=firebase.
+ * Copy into BOTH the admin and read-proxy projects.
  * The Google endpoint validates the ID token against the configured API key's
  * project. Decoded claims alone are never accepted as proof of identity.
  */
 function _firebaseVerifyIdToken(token) {
+  if (typeof token !== 'string' || token.length > 8192 || token.trim() !== token
+      || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) throw new Error('invalid idToken');
   const properties = PropertiesService.getScriptProperties();
   const projectId = (properties.getProperty('FIREBASE_PROJECT_ID') || '').trim();
   const apiKey = (properties.getProperty('FIREBASE_API_KEY') || '').trim();

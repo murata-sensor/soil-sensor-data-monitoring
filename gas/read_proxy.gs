@@ -1,12 +1,12 @@
 /**
- * Read-proxy WebApp (SPEC §6, accessMode=proxy).
+ * Read-proxy WebApp (SPEC §6).
  *
  * Deploy in a dedicated GAS project, separate from admin_api.gs.
  * For standalone projects, set REGISTRY_SPREADSHEET_ID in Script Properties.
  * The frontend POSTs
  *   { idToken, sourceId }
  * and the proxy:
- *   1. Verifies the caller's Google ID token (and ADMIN_ALLOWED_EMAILS-style ACL,
+ *   1. Verifies the caller's Firebase ID token (and ADMIN_ALLOWED_EMAILS-style ACL,
  *      but checked against the registry `acl` sheet).
  *   2. Looks up the source row from the registry `sources` sheet.
  *   3. Reads the target spreadsheet with the GAS owner's permissions.
@@ -88,7 +88,7 @@ function doPost(e) {
     const contents = (e && e.postData && e.postData.contents) || '{}';
     if (contents.length > 16384) return _proxyJson({ ok: false, error: 'request too large' });
     const body = JSON.parse(contents);
-    const email = _proxyVerifyIdToken(body.idToken);
+    const email = _firebaseVerifyIdToken(body.idToken);
 
     // Registry read action: return registry sheets for the authenticated user.
     if (body.action === 'registry') {
@@ -214,26 +214,6 @@ function _proxySheetValues(ss, name) {
   return sh.getRange(1, 1, last, sh.getLastColumn())
     .getValues()
     .map((row) => row.map((c) => (c === null || c === undefined) ? '' : String(c)));
-}
-
-function _proxyVerifyIdToken(token) {
-  if (typeof token !== 'string' || token.length > 8192 || token.trim() !== token
-      || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) throw new Error('invalid idToken');
-  const provider = (PropertiesService.getScriptProperties().getProperty('AUTH_PROVIDER') || 'google').trim();
-  if (provider === 'firebase') return _firebaseVerifyIdToken(token);
-  if (provider !== 'google') throw new Error('unknown auth provider');
-  const aud = (PropertiesService.getScriptProperties().getProperty('GOOGLE_OAUTH_CLIENT_ID') || '').trim();
-  if (!aud) throw new Error('OAuth client not configured');
-  const url = 'https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token);
-  const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
-  if (resp.getResponseCode() !== 200) throw new Error('invalid idToken');
-  const info = JSON.parse(resp.getContentText());
-  if (info.aud !== aud) throw new Error('wrong audience');
-  if (info.email_verified !== true && info.email_verified !== 'true') throw new Error('email not verified');
-  if (!['accounts.google.com', 'https://accounts.google.com'].includes(info.iss)
-      || !Number.isFinite(Number(info.exp)) || Number(info.exp) <= Date.now() / 1000
-      || typeof info.email !== 'string' || !info.email.trim()) throw new Error('invalid identity');
-  return _proxyNormalizeEmail(info.email);
 }
 
 function _proxyAuthorize(ss, email, sourceId, sourceRows) {

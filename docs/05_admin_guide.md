@@ -28,7 +28,7 @@ Registry スプレッドシートの 5 つのシート（`sources` / `users` / `
 - 利用停止は `users.enabled=FALSE`、特定ソースの停止は該当 `acl` 行の削除で行う。
   Proxy は次の API 要求から拒否する。表示・ダウンロード済みのデータや、端末の Firebase ログイン情報を遠隔削除するものではない。
 
-初期設定と認証方式の切替は [Pages の手順](03_pages_deploy.md#firebase-authentication任意)、
+初期設定と旧環境からの移行は [Pages の手順](03_pages_deploy.md#firebase-authentication必須)、
 [GAS の手順](04_gas_setup.md#b-2-スクリプトプロパティ)を参照。
 
 ---
@@ -90,7 +90,7 @@ viewer ロールのユーザーは **`acl` に行を入れない限り 1 つも�
 | `allowedSheetNames` | `["sensor_2025"]` | 任意。Proxy が追加で許可するタブ名の JSON 配列 |
 | `headerRow` | `1` | ヘッダ行（通常 1） |
 | `tz` | `Asia/Tokyo` | タイムゾーン |
-| `accessMode` | `direct` / `proxy` | 後述 |
+| `accessMode` | `proxy` | `direct` は旧行との互換用。どちらも Proxy 経由 |
 | `enabled` | `TRUE` | `FALSE` で一覧から消える |
 | `notes` | （任意） | メモ |
 
@@ -108,17 +108,9 @@ M5Core2 Cloud Logger の Spreadsheet は `schemaType=m5stack` で登録します
 Logger 固有の列名と並び順はヘッダーから判定します。CSV はダウンロードして読み込むのではなく、
 Logger が書き込んでいる Spreadsheet をデータソースとして登録します。
 
-**`accessMode` の選び方**:
-
-- `proxy` （推奨）: GAS WebApp 経由で読む。Drive 共有は **GAS のオーナー（あなた）1 アカウント** だけで済む。
-  代わりに [`04_gas_setup.md`](04_gas_setup.md) の `read_proxy` をデプロイし、`VITE_GAS_PROXY_URL` を設定する必要がある。
-- `direct`: Proxy 未設定時のみ、閲覧者ごとの Google アカウントから直接 Sheets API を呼ぶ。
-  従来認証専用。Firebase モードでは `VITE_GAS_PROXY_URL` が必須で、直接読み取りはしない。
-  スプレッドシート全体の閲覧を許可する運用専用で、アプリの ACL は直接アクセスを制限しない。
-  位置情報等を含む Mechatrax データには利用できない。
-
-`VITE_GAS_PROXY_URL` を設定すると、`accessMode=direct` の既存ソースも含め、
-ダッシュボードは Registry・データ・タブ一覧を Proxy 経由で取得します。拒否時に直接読み取りへ戻りません。
+[`04_gas_setup.md`](04_gas_setup.md) の `read_proxy` をデプロイし、`VITE_GAS_PROXY_URL` を設定します。
+`accessMode=direct` の既存ソースも含め、Registry・データ・タブ一覧はすべて Proxy 経由で取得します。
+新規行は `proxy` とし、一般閲覧者にはシートを直接共有しません。
 閲覧者には本人・許可ソース・対応レイアウトのみを返し、`notes` は返しません。
 `users.enabled` と `sources.enabled` は空欄や `0` でも無効になります。通常は `TRUE` / `FALSE` を使ってください。
 
@@ -146,16 +138,12 @@ Logger が書き込んでいる Spreadsheet をデータソースとして登録
    - `email = prof@example.com` / `role = viewer` / `enabled = TRUE`
 3. `acl` タブで末尾に 1 行追加:
    - `email = prof@example.com` / `sourceId = src-m5-01` / `permission = read`
-4. **Proxy が未設定で、`src-m5-01` の `accessMode` が `direct` の場合のみ** 追加で:
-   - 実データのスプレッドシート（`src-m5-01` の `spreadsheetId`）を開く
-   - 右上「**共有**」→ `prof@example.com` を「**閲覧者**」で追加 → 送信
-5. 教授がダッシュボードにログイン → ドロップダウンに `M5 A棟` が出ることを確認
+4. 教授がダッシュボードにログイン → ドロップダウンに `M5 A棟` が出ることを確認
 
 ### 例B: 学生数名にすべてのデータを見せたい
 
 1. `users` に学生のメールを `viewer` で複数行追加
 2. `acl` で 1 人ずつ `sourceId = *` の行を追加（ワイルドカードで全ソース許可）
-3. Proxy 未設定の直接読み取り運用に限り、各スプレッドシートを学生メール全員に「閲覧者」共有。Proxy 利用時は共有しない
 
 ### 例C: 一時的にデータソースを非表示にしたい
 
@@ -173,19 +161,16 @@ Logger が書き込んでいる Spreadsheet をデータソースとして登録
 1. ユーザーから「Spreadsheet ID」「タブ名」「列構成」を聞く
 2. 列構成が SPEC §4.2 の M5Stack スキーマ（A〜M）と一致しているか確認。
    違えば [`04_gas_setup.md`](04_gas_setup.md) の `addM5StackHeader` で揃える
-3. アクセス方式を決める:
-   - Firebase または閲覧者への共有を避ける推奨構成 → `accessMode=proxy`（read_proxy デプロイ要）
-   - 従来認証で Proxy を設定せず、シート全体を各閲覧者に共有する場合のみ → `accessMode=direct`
-4. ユーザーに依頼して共有してもらう（direct なら全閲覧者、proxy なら GAS オーナーのみ）
-5. Registry の `sources` に行を追加
-6. 必要な閲覧者を `acl` に追加（例A 参照）
+3. 案件主に依頼し、閲覧 GAS の実行者に「閲覧者」共有してもらう
+4. Registry の `sources` に `accessMode=proxy` で行を追加
+5. 必要な閲覧者を `acl` に追加（例A 参照）
 
-### 例F: ソースを `direct` から `proxy` に切り替える
+### 例F: 以前の直接共有を解除する
 
 1. [`04_gas_setup.md`](04_gas_setup.md) で `read_proxy` がデプロイ済みであることを確認
-2. `sources` 該当行の `accessMode` を `proxy` に書き換える
-3. 各閲覧者の Drive 共有は外して OK（ユーザー側で「アクセス権を削除」）
-4. ユーザー（案件主）に依頼して、GAS オーナーのアカウントだけに「閲覧者」共有
+2. 案件主に依頼し、閲覧 GAS の実行者に必要な読み取り権限を付ける
+3. 一般閲覧者への Drive の直接共有・リンク共有・グループ共有・ウェブ公開を見直して解除する
+4. 許可されたソースだけをダッシュボードで閲覧できることを確認する
 
 ---
 

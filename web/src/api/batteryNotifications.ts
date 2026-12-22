@@ -1,4 +1,5 @@
 import { getValidIdToken } from "../auth/google";
+import { requireProxyUrl } from "../releaseConfig";
 import { isRecord } from "../configValidation";
 
 export type BatteryUnit = "V" | "%" | "dS/m" | "°C";
@@ -129,8 +130,7 @@ function notificationError(code: unknown): string {
 }
 
 async function request(sourceId: string, idToken: string, body: Request, signal?: AbortSignal) {
-  const url = import.meta.env.VITE_GAS_PROXY_URL;
-  if (!url) throw new Error(notificationError("notification_unavailable"));
+  const url = requireProxyUrl(import.meta.env.VITE_GAS_PROXY_URL);
   const response = await fetch(url, {
     method: "POST",
     body: JSON.stringify({ ...body, sourceId, idToken: await getValidIdToken(idToken) }),
