@@ -1,13 +1,13 @@
 # Soil Sensor Data Monitoring
 
-土壌センサ／環境ロガー（**M5Stack / Mechatrax RasPi / PC シリアル**）のデータを
+土壌センサ／環境ロガー（**無線・気象データ付き・PC シリアル**）のデータを
 Google Spreadsheet に蓄積し、GitHub Pages 上の SPA で可視化するシステム。
 **Google アカウントごとに、参照できるスプレッドシートを個別に制御**する。
 
 旧設備の稼働は 2026 年 11 月に終了した。
 本バージョンでは FTP による新規取り込みを行わない。旧設備の取り込み済みデータは、閲覧権限のある利用者が引き続き確認できる。
 
-M5Stack/Mechatrax 系の過去データを含むスプレッドシートも、
+各ロガーの過去データを含むスプレッドシートも、
 レジストリに登録してアダプタで正規化することで可視化対象にできる。
 
 主な特徴:
@@ -20,7 +20,7 @@ M5Stack/Mechatrax 系の過去データを含むスプレッドシートも、
 - **マルチセンサ対応**: `sensorNumber` による深度別表示・色分け
 - **個人の測定値通知**: バッテリーの下限や VWC・EC・土壌温度の上限・下限を設定し、必要な機器だけ個別に上書き。条件に該当した機器を画面に表示し、許可した端末には警告・復旧を Web プッシュで通知。選べる項目はデータソースによって異なる
 - **レスポンシブ**: モバイルでは 2 カラム自動スタック
-- **気象データ統合**: AMeDAS (Mechatrax) から自動取得。旧 FTP の保存済み気象データも表示
+- **気象データ統合**: 位置情報付きの測定値を受信したときに AMeDAS から自動取得。旧 FTP の保存済み気象データも表示
 - **期間フィルタ**: 24h / 3d / 7d / 30d / all / カスタム日付範囲
 - **CSV ダウンロード**: 正規化モデルでエクスポート
 
@@ -52,7 +52,7 @@ GitHub Pages は配置先の一例であり、各クラウドサービス・外�
 │   └── layout_example.json # レイアウト JSON テンプレート
 ├── scripts/                # データ処理・公開前チェック（Python）
 │   └── adapters/           # 正規化アダプタ（Python）
-├── gas/                    # Google Apps Script（M5Stack/Mechatrax/PC受信・気象取得・管理API・アラート送信）
+├── gas/                    # Google Apps Script（測定値の受信・気象取得・管理API・アラート送信）
 ├── web/                    # React + Vite + TypeScript フロントエンド
 │   └── src/adapters/       # 正規化アダプタ（TypeScript）
 └── .github/workflows/      # CI / Pages デプロイ
@@ -61,7 +61,7 @@ GitHub Pages は配置先の一例であり、各クラウドサービス・外�
 ## クイックスタート
 
 1. [docs/01_google_setup.md](./docs/01_google_setup.md): Registry の作成とデータ用 Spreadsheet の共有設定。
-2. [docs/04_gas_setup.md](./docs/04_gas_setup.md): GAS（M5Stack/Mechatrax/PC受信・気象取得・管理API）デプロイ。
+2. [docs/04_gas_setup.md](./docs/04_gas_setup.md): GAS（測定値の受信・気象取得・管理API）のデプロイ。
 3. [docs/02_github_actions.md](./docs/02_github_actions.md): CI、Pages の設定、旧 FTP 運用の停止確認。
 4. [docs/03_pages_deploy.md](./docs/03_pages_deploy.md): GitHub Pages を有効化してフロントをデプロイ。
 5. [docs/05_admin_guide.md](./docs/05_admin_guide.md): 管理者画面の使い方・レイアウトカスタマイズ。

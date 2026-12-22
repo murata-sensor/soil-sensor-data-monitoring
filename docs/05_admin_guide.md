@@ -82,9 +82,8 @@ viewer ロールのユーザーは **`acl` に行を入れない限り 1 つも�
 
 | 列 | 例 | 意味 |
 | --- | --- | --- |
-| `sourceId` | `src-m5-01` | 内部 ID。英数字+ハイフン、後から変えにくい |
-| `displayName` | `M5 A棟` | ドロップダウンに出る表示名 |
-| `schemaType` | `m5stack` / `mechatrax` / `pc-serial` / `remote-ftp` | データ形式 |
+| `sourceId` | `src-001` | 内部 ID。英数字+ハイフン、後から変えにくい |
+| `displayName` | `A 棟 土壌センサー` | ドロップダウンに出る表示名 |
 | `spreadsheetId` | `1abc...xyz` | 実データのスプレッドシート ID |
 | `sheetName` | `soil_sensor` | 実データのタブ名 |
 | `allowedSheetNames` | `["sensor_2025"]` | 任意。Proxy が追加で許可するタブ名の JSON 配列 |
@@ -95,18 +94,23 @@ viewer ロールのユーザーは **`acl` に行を入れない限り 1 つも�
 | `notes` | （任意） | メモ |
 
 同じ `sourceId` は1行だけ登録してください。前後の空白と大文字・小文字を除いて重複すると、そのソースは閲覧を拒否し、閲覧者の一覧からも除きます。
-`sourceId`・`spreadsheetId`・`sheetName`・`enabled`・`schemaType` はそれぞれ1列必要です。
+`sourceId`・`spreadsheetId`・`sheetName`・`enabled` はそれぞれ1列必要です。
 任意の `headerRow`・`allowedSheetNames` も重複させないでください。管理画面からの保存でも確認します。
 
-画面は、`schemaType` が表の4種類以外、`accessMode` が `direct` / `proxy` 以外、
+画面は、`accessMode` が `direct` / `proxy` 以外、
 `headerRow` が正の整数以外、`tz` がブラウザーで扱えないタイムゾーンの行を一覧から除きます。
 誤記した読み取り方式では直接アクセスしません。未指定時は従来どおり
 `headerRow=1`、`accessMode=direct`、`tz=Asia/Tokyo` です。読み込みで設定表を書き換えることはありません。
 
-M5Core2 Cloud Logger の Spreadsheet は `schemaType=m5stack` で登録します。
-`sheetName` に測定データのタブ名（例: `soil_sensor`）、`headerRow=1` を指定してください。
-Logger 固有の列名と並び順はヘッダーから判定します。CSV はダウンロードして読み込むのではなく、
-Logger が書き込んでいる Spreadsheet をデータソースとして登録します。
+`schemaType` の指定は不要です。列の意味と単位はヘッダー名から判定し、列順は問いません。
+既存の `schemaType` 列を残しても読み込めます。従来 `remote-ftp` だった行からこの列を削除する場合は、
+引き続き表示する追加タブ（例: `sensor_9am`）を先に `allowedSheetNames` に登録してください。
+
+新しい形式のシートには[共通の列名](../SPEC.md#41-正規化モデルフロント分析csv-出力で使う共通スキーマ)
+（例: `ts`, `deviceId`, `temperature_c`, `vwc_pct`, `battery_v`）を使えます。
+時刻は `ts`、`Date`、`date` のいずれかが必要です。通知を使うには機器IDの列も必要です。
+既存シートの列名や単位を判別できないときは、ヘッダーを揃えるか、換算済みの値と共通列名を持つ閲覧専用タブを作って登録します。
+元のロガーが書き込む列を変更する必要はありません。認識しない列や位置・通信識別子は表示しません。
 
 [`04_gas_setup.md`](04_gas_setup.md) の `read_proxy` をデプロイし、`VITE_GAS_PROXY_URL` を設定します。
 `accessMode=direct` の既存ソースも含め、Registry・データ・タブ一覧はすべて Proxy 経由で取得します。
@@ -119,7 +123,7 @@ Logger が書き込んでいる Spreadsheet をデータソースとして登録
 | 列 | 例 | 意味 |
 | --- | --- | --- |
 | `email` | `prof@example.com` | viewer のメール（admin はここに書かなくてよい） |
-| `sourceId` | `src-m5-01` または `*` | 許可する sourceId、または `*` で全許可 |
+| `sourceId` | `src-001` または `*` | 許可する sourceId、または `*` で全許可 |
 | `permission` | `read` | 現状 `read` のみ |
 
 `email`・`sourceId` はそれぞれ1列必要です。不足・重複がある場合は閲覧を拒否し、管理画面からの保存も拒否します。
@@ -129,16 +133,16 @@ Logger が書き込んでいる Spreadsheet をデータソースとして登録
 
 ## 2. ワークフロー例（具体的にこう操作する）
 
-### 例A: 新しい viewer ユーザー（教授）に M5Stack 1 個だけ見せたい
+### 例A: 新しい viewer ユーザー（教授）に 1 つのデータソースだけ見せたい
 
-前提: 既に `sources` に `src-m5-01` が登録されている。教授のメールは `prof@example.com`。
+前提: 既に `sources` に `src-001` が登録されている。教授のメールは `prof@example.com`。
 
 1. Registry スプレッドシートを開く
 2. `users` タブで末尾に 1 行追加:
    - `email = prof@example.com` / `role = viewer` / `enabled = TRUE`
 3. `acl` タブで末尾に 1 行追加:
-   - `email = prof@example.com` / `sourceId = src-m5-01` / `permission = read`
-4. 教授がダッシュボードにログイン → ドロップダウンに `M5 A棟` が出ることを確認
+   - `email = prof@example.com` / `sourceId = src-001` / `permission = read`
+4. 教授がダッシュボードにログイン → `A 棟 土壌センサー` のデータを閲覧できることを確認
 
 ### 例B: 学生数名にすべてのデータを見せたい
 
@@ -156,11 +160,10 @@ Logger が書き込んでいる Spreadsheet をデータソースとして登録
 選択肢A: `acl` から該当行を削除（特定ソースだけ）
 選択肢B: `users` の `enabled` を `FALSE`（アプリの API 利用を止める。Firebase のログイン自体とは別）
 
-### 例E: 既存運用中の M5Stack スプレッドシートを取り込む（オンボーディング）
+### 例E: 既存運用中の測定スプレッドシートを登録する
 
 1. ユーザーから「Spreadsheet ID」「タブ名」「列構成」を聞く
-2. 列構成が SPEC §4.2 の M5Stack スキーマ（A〜M）と一致しているか確認。
-   違えば [`04_gas_setup.md`](04_gas_setup.md) の `addM5StackHeader` で揃える
+2. ヘッダー行に時刻と測定値があることを確認。共通列名や [既存形式のヘッダー例](../SPEC.md#42-既存シートのヘッダー例)を使用する
 3. 案件主に依頼し、閲覧 GAS の実行者に「閲覧者」共有してもらう
 4. Registry の `sources` に `accessMode=proxy` で行を追加
 5. 必要な閲覧者を `acl` に追加（例A 参照）
@@ -187,8 +190,8 @@ Logger が書き込んでいる Spreadsheet をデータソースとして登録
 不正なテーマは保存せず、編集中のJSONを画面に残します。
 シートを直接編集した場合も、読み込み時に不正なテーマを既定表示へ戻すか、不正なパネルだけを除きます。
 
-スキーマごとの拡張パネル（M5Stack の RSSI/Error、Mechatrax の外気温・降水・日照・電池残量）は
-コード側 (`SCHEMA_EXTRA_PANELS`) で自動付与されるので、`theme` シートには共通パネルだけ書けば OK。
+RSSI・エラーや気象・電池残量のパネルは、対応する列があるときに追加されます。
+自動レイアウトでは元のシートにない測定項目を表示しないため、`theme` シートには共通パネルだけで構いません。
 
 ---
 
@@ -219,7 +222,7 @@ Logger が書き込んでいる Spreadsheet をデータソースとして登録
 
 ### 送信機のみを交換したとき
 
-対象データソースの `events` シートに上記2列を追加し、1回の交換につき1行追加します（FTP、M5Stack、mechatrax 共通）。例: `tohoku-ftp` の `fac` から `1c98` への交換:
+取り込み経路を問わず、対象データソースの `events` シートに上記2列を追加し、1回の交換につき1行追加します。例: `tohoku-ftp` の `fac` から `1c98` への交換:
 
 | date | label | color | deviceId | enabled | oldDeviceId | newDeviceId |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -324,13 +327,13 @@ Registry のレイアウトも読み込み時に検査します。不正なパ�
   - `groupColors`: `{"1": "#3b82f6", "2": "#22c55e", "3": "#eab308"}` で色指定可
 - `showEvents`: `true`（デフォルト）でイベント注釈縦線を表示
 
-### 5-5. `remote-ftp` ソースの自動レイアウト
+### 5-5. デバイス内に複数センサーを持つデータの自動レイアウト
 
-`layouts` シートに行が **無い** 場合、`remote-ftp` スキーマのソースは
-データに含まれるデバイス一覧から **デバイス列レイアウトを自動生成** します（`generateDeviceColumnLayout()`）。
+`layouts` シートに行が **無い** 場合、機器IDとセンサー番号（`sensorNumber` または `number`）が
+あるシートでは、デバイス一覧から **デバイス列レイアウトを自動生成** します（`generateDeviceColumnLayout()`）。
 自動生成されるパネル構成:
 - タイトル行
-- デバイスごとの列: ヘッダ（ラベル）→ バッテリーゲージ → 温度 → EC → VWC → 気温（あれば）
+- デバイスごとの列: ヘッダ（ラベル）と、シートに列があるバッテリー・温度・EC・VWC などのパネル
 
 明示的にカスタムしたい場合のみ `layouts` 行を追加してください。
 
@@ -357,7 +360,7 @@ Registry のレイアウトも読み込み時に検査します。不正なパ�
 
 ## 7. PII / 取り扱い注意
 
-`mechatrax` の生スプレッドシートには **位置情報・基地局情報・端末識別子** が含まれます。
+位置情報付きロガーの生スプレッドシートには **位置情報・基地局情報・端末識別子** が含まれる場合があります。
 ダッシュボードのアダプタはこれらを **意図的に読み飛ばす**（`HEADER_MAP` に登録していない）ため、
 CSV ダウンロードや画面表示には出てきません。
 ただし **生データ自体の Drive 共有範囲** は管理者が適切に絞ること。
@@ -407,4 +410,4 @@ CSV ダウンロードや画面表示には出てきません。
 | ドロップダウンに出ない（admin なのに） | `sources.enabled = FALSE` | `TRUE` に |
 | 選択するとエラー | Proxy では GAS 実行者、従来の直接読み取りでは閲覧者に Drive 共有がない | 使用方式に合う共有を確認 |
 | `proxy` ソースがエラー | `VITE_GAS_PROXY_URL` 未設定 or read_proxy 未デプロイ | [`04_gas_setup.md`](04_gas_setup.md) |
-| 列が空欄ばかり | スプレッドシートの実ヘッダ名がアダプタの `HEADER_MAP` と不一致 | ヘッダを揃える、または将来の `sources.columnMap`（v2.1）対応待ち |
+| 測定時刻のエラー、または必要な項目が表示されない | `headerRow` の指定または測定列の列名が不一致 | ヘッダー行の位置と列名を確認し、必要なら共通列名の閲覧専用タブを登録する |

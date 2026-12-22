@@ -13,7 +13,7 @@ vi.mock("react-grid-layout", () => ({
 }));
 
 const defaultSource: SourceRow = {
-  sourceId: "synthetic-source", displayName: "Synthetic measurements", schemaType: "mechatrax",
+  sourceId: "synthetic-source", displayName: "Synthetic measurements",
   spreadsheetId: "synthetic-book", sheetName: "measurements", headerRow: 1,
   siteId: "synthetic-site", tz: "Asia/Tokyo", accessMode: "proxy", enabled: true,
 };
@@ -32,7 +32,10 @@ function fixture(stored: Record<string, unknown>, sourceId = defaultSource.sourc
     acl: [{ email, sourceId: source.sourceId, permission: "read" }],
     theme: DEFAULT_THEME, layouts: [],
   });
-  vi.spyOn(api, "loadDataSource").mockResolvedValue({ source, rows: [] });
+  vi.spyOn(api, "loadDataSource").mockResolvedValue({
+    source, rows: [], sheetName: source.sheetName, sheetNames: [source.sheetName],
+    fields: ["ts", "deviceId", "vwc_pct", "vwc_coco_pct", "vwc_rock_pct", "ec_bulk_dsm", "ec_pore_dsm", "temperature_c", "battery_pct"],
+  });
   vi.spyOn(api, "loadSourceEvents").mockResolvedValue({ events: [], replacements: [] });
   useApp.getState().setUser({ email, idToken: "synthetic-token" });
   return render(<Dashboard />);
@@ -170,7 +173,8 @@ describe("dashboard recovery from damaged stored settings", () => {
     expect(saved.layoutsBySource[defaultSource.sourceId]).toEqual(presetLayout);
     expect(saved.layoutsBySubstrate[defaultSource.sourceId].soil).toEqual(soil);
     expect(saved.layoutsBySubstrate.other.soil).toEqual(other);
-    fireEvent.change(view.getByRole("combobox", { name: "培地：" }), { target: { value: "soil" } });
+    expect(saved.sheetName).toBe("sensor_raw");
+    fireEvent.change(await view.findByRole("combobox", { name: "培地：" }), { target: { value: "soil" } });
     expect(JSON.parse(localStorage.getItem("soil-sensor-settings-viewer@example.test")!).layoutsBySource[defaultSource.sourceId]).toEqual(soil);
   });
 });

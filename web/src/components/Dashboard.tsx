@@ -10,17 +10,17 @@ import { format } from "date-fns";
 import { ResponsiveGridLayout, useContainerWidth, type Layout, type LayoutItem } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import {
-  loadAllRegistry, loadDataSource, loadSourceEvents, getSheetNames,
+  loadAllRegistry, loadDataSource, loadSourceEvents,
   resolveAllowedSources, UserNotRegisteredError,
 } from "../api/sheets";
 import { useApp } from "../store";
 import {
-  SCHEMA_EXTRA_PANELS,
-  SUBSTRATE_OPTIONS,
-  getPanelsForSubstrate,
+  DEFAULT_THEME, SUBSTRATE_OPTIONS,
+  getMeasurementPanels,
   type CropSeasonSettings, type EventRow, type SourceRow, type SubstrateType, type ThemePanel,
 } from "../types";
-import type { NormalizedRow } from "../adapters";
+import type { NormalizedField, NormalizedRow } from "../adapters";
+import { isMetric } from "../configValidation";
 import { applyDeviceReplacements, applyReplacementsToLayout, type DeviceReplacement } from "../deviceReplacements";
 import { signOut } from "../auth/google";
 import {
@@ -103,6 +103,7 @@ export default function Dashboard() {
   const [, setSources] = useState<SourceRow[]>([]);
   const [allowed, setAllowed] = useState<SourceRow[]>([]);
   const [rows, setRows] = useState<NormalizedRow[] | null>(null);
+  const [fields, setFields] = useState<NormalizedField[] | null>(null);
   const [events, setEvents] = useState<EventRow[]>([]);
   const [replacements, setReplacements] = useState<DeviceReplacement[]>([]);
   const [layouts, setLayouts] = useState<LayoutConfig[]>([]);
@@ -118,7 +119,7 @@ export default function Dashboard() {
   const [showBatteryNotifications, setShowBatteryNotifications] = useState(false);
   const [batteryMonitoring, setBatteryMonitoring] = useState(false);
   const [batteryWarningsRevision, setBatteryWarningsRevision] = useState(0);
-  const [sheetNames, setSheetNames] = useState<string[]>([]);
+  const [sheets, setSheets] = useState<{ sourceId: string; name: string; names: string[] } | null>(null);
   const [customLayoutResetKey, setCustomLayoutResetKey] = useState(0);
   const [viewMode, setViewMode] = useState<"edit" | "view">("view");
   const [selectedDeviceFilter, setSelectedDeviceFilter] = useState("all");
@@ -165,15 +166,20 @@ export default function Dashboard() {
     }
   }, [user]);
 
-  const ftpSheetName = settings?.ftpSheetName ?? "sensor_raw";
+  const preferredSheetName = settings?.sheetName ?? undefined;
+  const activeSheets = sheets?.sourceId === selectedSourceId ? sheets : null;
+  const activeSheetName = preferredSheetName && activeSheets?.names.includes(preferredSheetName)
+    ? preferredSheetName : activeSheets?.name;
+  const canSwitchSheets = (activeSheets?.names.length ?? 0) > 1;
 
   useEffect(() => {
     setAllowed([]);
     setLayouts([]);
     setRows(null);
+    setFields(null);
     setEvents([]);
     setReplacements([]);
-    setSheetNames([]);
+    setSheets(null);
     setIsAdmin(false);
     setUnregistered(false);
     setError(null);
@@ -240,17 +246,15 @@ export default function Dashboard() {
     };
   }, [user, setTheme, setSelectedSource]);
 
+  const selected = useMemo(
+    () => allowed.find((s) => s.sourceId === selectedSourceId) || null,
+    [allowed, selectedSourceId],
+  );
+
   useEffect(() => {
-    if (!user || !selectedSourceId) {
-      setRows(null);
-      setEvents([]);
-      setReplacements([]);
-      setLoading(false);
-      return;
-    }
-    const src = allowed.find((s) => s.sourceId === selectedSourceId);
-    if (!src) {
-      setRows(null);
+    setRows(null);
+    setFields(null);
+    if (!user || !selected) {
       setEvents([]);
       setReplacements([]);
       setLoading(false);
@@ -258,21 +262,21 @@ export default function Dashboard() {
     }
     let active = true;
     const isCurrent = () => active && useApp.getState().user === user
-      && useApp.getState().selectedSourceId === selectedSourceId;
+      && useApp.getState().selectedSourceId === selected.sourceId;
     setLoading(true); setError(null);
-    setRows(null);
     Promise.all([
-      loadDataSource(src, user.idToken, {
-        sheetNameOverride: src.schemaType === "remote-ftp" ? ftpSheetName : undefined,
-      }),
-      loadSourceEvents(src, user.idToken),
+      loadDataSource(selected, user.idToken, preferredSheetName),
+      loadSourceEvents(selected, user.idToken),
     ])
       .then(([r, ev]) => {
         if (!isCurrent()) return;
-        setRows(applyDeviceReplacements(r.rows, ev.replacements, src.tz));
+        setSheets({ sourceId: selected.sourceId, name: r.sheetName, names: r.sheetNames });
+        if (r.error !== undefined) throw new Error(r.error);
+        setFields(r.fields);
+        setRows(applyDeviceReplacements(r.rows, ev.replacements, selected.tz));
         setEvents(ev.events.map((event) => event.deviceId && event.deviceId !== "*"
           ? { ...event, deviceId: applyDeviceReplacements(
-            [{ ts: event.date, deviceId: event.deviceId }], ev.replacements, src.tz,
+            [{ ts: event.date, deviceId: event.deviceId }], ev.replacements, selected.tz,
           )[0].deviceId }
           : event));
         setReplacements(ev.replacements);
@@ -286,50 +290,19 @@ export default function Dashboard() {
       })
       .finally(() => { if (isCurrent()) setLoading(false); });
     return () => { active = false; };
-  }, [user, allowed, selectedSourceId, ftpSheetName]);
+  }, [user, selected, preferredSheetName]);
 
-  const selected = useMemo(
-    () => allowed.find((s) => s.sourceId === selectedSourceId) || null,
-    [allowed, selectedSourceId],
-  );
-
-  // Fetch sheet tab names when selected source changes
-  useEffect(() => {
-    if (!user || !selected || selected.schemaType !== "remote-ftp") {
-      setSheetNames([]);
-      return;
-    }
-    let active = true;
-    const isCurrent = () => active && useApp.getState().user === user
-      && useApp.getState().selectedSourceId === selected.sourceId;
-    getSheetNames(selected, user.idToken)
-      .then((names) => {
-        if (!isCurrent()) return;
-        setSheetNames(names);
-        const fallback = names.includes("sensor_raw") ? "sensor_raw"
-          : names.includes(selected.sheetName) ? selected.sheetName : names[0];
-        if (fallback && !names.includes(ftpSheetName)) {
-          setYearOverride(null);
-          updateSettings({ ftpSheetName: fallback });
-        }
-      })
-      .catch((cause) => {
-        if (!isCurrent()) return;
-        setSheetNames([]);
-        setError(String(cause));
-      });
-    return () => { active = false; };
-  }, [selected, user?.idToken, ftpSheetName]);
+  const sheetMetrics = useMemo(() => new Set(fields?.filter(isMetric)), [fields]);
+  const hasSensorNumbers = fields?.includes("deviceId") && fields.includes("sensorNumber");
+  const hasSubstrates = theme.panels === DEFAULT_THEME.panels && !hasSensorNumbers
+    && (sheetMetrics.has("vwc_coco_pct") || sheetMetrics.has("vwc_rock_pct") || sheetMetrics.has("ec_pore_coco_dsm"));
+  const substrate = selectedSourceId ? getOwnValue(settings?.substrateTypes, selectedSourceId)
+    ?? (sheetMetrics.has("vwc_pct") ? "soil" : "all") : "soil";
 
   const panels = useMemo<ThemePanel[]>(() => {
-    if (!selected) return theme.panels;
-    // For m5stack/mechatrax, use substrate-aware panel generation
-    if (selected.schemaType === "m5stack" || selected.schemaType === "mechatrax") {
-      const substrate: SubstrateType = getOwnValue(settings?.substrateTypes, selected.sourceId) ?? "soil";
-      return getPanelsForSubstrate(selected.schemaType, substrate);
-    }
-    return [...theme.panels, ...(SCHEMA_EXTRA_PANELS[selected.schemaType] || [])];
-  }, [selected, theme.panels, settings?.substrateTypes]);
+    if (fields === null) return theme.panels;
+    return getMeasurementPanels(theme.panels, sheetMetrics, hasSubstrates ? substrate : undefined);
+  }, [fields, theme.panels, sheetMetrics, hasSubstrates, substrate]);
 
   const measurementMetrics = useMemo(
     () => [...new Set(panels.flatMap((panel) => panel.metrics ?? [panel.metric]))],
@@ -413,12 +386,12 @@ export default function Dashboard() {
     ? rangeRows.filter((row) => Number(row.ts?.slice(0, 4)) === activeYear)
     : rangeRows, [rangeRows, hasAnnualLayouts, activeYear]);
   const hiddenDeviceIds = useMemo(() => new Set(
-    selected?.schemaType === "m5stack" && selectedSourceId
+    selectedSourceId
       ? Object.entries(getOwnValue(settings?.hiddenDevicesBySource, selectedSourceId) ?? {})
         .filter(([, hidden]) => hidden)
         .map(([deviceId]) => deviceId)
       : [],
-  ), [selected?.schemaType, selectedSourceId, settings?.hiddenDevicesBySource]);
+  ), [selectedSourceId, settings?.hiddenDevicesBySource]);
   const visibleRows = useMemo(
     () => filteredRows.filter((row) => !row.deviceId || !hiddenDeviceIds.has(row.deviceId)),
     [filteredRows, hiddenDeviceIds],
@@ -479,15 +452,15 @@ export default function Dashboard() {
     if (explicit) {
       // Inject precip/sunshine panels if the layout has air_temp_c but not these
       const hasAirTemp = explicit.panels.some((p) => p.type === "chart" && p.metric === "air_temp_c");
-      const hasPrecip = explicit.panels.some((p) => p.type === "chart" && p.metric === "precip_1h_mm");
-      const hasSunshine = explicit.panels.some((p) => p.type === "chart" && p.metric === "sunshine_1h_h");
-      if (hasAirTemp && (!hasPrecip || !hasSunshine)) {
+      const addPrecip = sheetMetrics.has("precip_1h_mm") && !explicit.panels.some((p) => p.type === "chart" && p.metric === "precip_1h_mm");
+      const addSunshine = sheetMetrics.has("sunshine_1h_h") && !explicit.panels.some((p) => p.type === "chart" && p.metric === "sunshine_1h_h");
+      if (hasAirTemp && (addPrecip || addSunshine)) {
         const augmented: import("../layoutConfig").LayoutPanel[] = [];
         for (const panel of explicit.panels) {
           augmented.push(panel);
           if (panel.type === "chart" && panel.metric === "air_temp_c") {
             const pos = panel.position;
-            if (!hasPrecip) {
+            if (addPrecip) {
               augmented.push({
                 type: "chart", id: `precip_1h_mm-${panel.deviceRef ?? panel.id}`,
                 title: "Precipitation[mm]", metric: "precip_1h_mm",
@@ -496,8 +469,8 @@ export default function Dashboard() {
                 position: { x: pos.x, y: pos.y + pos.h, w: pos.w, h: pos.h },
               });
             }
-            if (!hasSunshine) {
-              const offset = hasPrecip ? 0 : pos.h;
+            if (addSunshine) {
+              const offset = addPrecip ? pos.h : 0;
               augmented.push({
                 type: "chart", id: `sunshine_1h_h-${panel.deviceRef ?? panel.id}`,
                 title: "Sunshine[h]", metric: "sunshine_1h_h",
@@ -512,17 +485,16 @@ export default function Dashboard() {
       }
       return explicit;
     }
-    // For remote-ftp sources with data, auto-generate column layout
-    if (selected?.schemaType === "remote-ftp" && filteredRows.length > 0) {
-      const devices = Array.from(new Set(filteredRows.map((r) => r.deviceId).filter(Boolean) as string[])).sort();
+    if (selected && hasSensorNumbers) {
+      const devices = [...new Set(visibleRows.flatMap((row) => row.deviceId ? [row.deviceId] : []))].sort();
       if (devices.length > 0) {
         return generateDeviceColumnLayout(selected.sourceId, devices, {
-          title: selected.displayName,
+          title: selected.displayName, availableMetrics: sheetMetrics,
         });
       }
     }
     return null;
-  }, [layouts, selectedSourceId, selected, filteredRows, activeYear, replacements]);
+  }, [layouts, selectedSourceId, selected, visibleRows, activeYear, replacements, hasSensorNumbers, sheetMetrics]);
 
   const settingsPanels = useMemo(() => {
     if (customLayout) {
@@ -552,7 +524,7 @@ export default function Dashboard() {
   const showPrecipitation = settings?.showPrecipitation ?? false;
   const showSunshine = settings?.showSunshine ?? false;
   const showEventLabels = settings?.showEventLabels ?? true;
-  const deviceNames = selected?.schemaType === "m5stack" && selectedSourceId
+  const deviceNames = selectedSourceId
     ? getOwnValue(settings?.deviceNamesBySource, selectedSourceId) : undefined;
   const isInitialUnresolved = Boolean(
     user && rows === null && !selectedSourceId
@@ -576,17 +548,6 @@ export default function Dashboard() {
 
   const visiblePanels = useMemo(
     () => {
-      let base: ThemePanel[];
-      // For m5stack/mechatrax, panels are generated by getPanelsForSubstrate — show all
-      if (selected?.schemaType === "m5stack" || selected?.schemaType === "mechatrax") {
-        base = panels;
-      } else {
-        base = panels.filter((p) =>
-          (showAirTemperature || p.metric !== "air_temp_c")
-          && (showPrecipitation || p.metric !== "precip_1h_mm")
-          && (showSunshine || p.metric !== "sunshine_1h_h")
-        );
-      }
       // Merge user-created chart panels
       const userCharts: ThemePanel[] = (settings?.userChartPanels ?? []).map((uc) => ({
         id: uc.id,
@@ -599,9 +560,9 @@ export default function Dashboard() {
         yMin: uc.yMin,
         yMax: uc.yMax,
       }));
-      return [...base, ...userCharts];
+      return [...panels, ...userCharts];
     },
-    [panels, showAirTemperature, showPrecipitation, showSunshine, selected, settings?.userChartPanels],
+    [panels, settings?.userChartPanels],
   );
 
   const visibleCustomLayout = useMemo(() => {
@@ -709,28 +670,28 @@ export default function Dashboard() {
       createdAt: new Date().toISOString(),
       layout: selectedSourceId ? getOwnValue(settings.layoutsBySource, selectedSourceId) ?? null : null,
       sourceId: selectedSourceId,
-      ftpSheetName: settings.ftpSheetName,
+      sheetName: activeSheetName ?? null,
       substrateTypes: { ...settings.substrateTypes },
       dateRange: { ...settings.dateRange },
       panelSettings: { ...settings.panelSettings },
       deviceColors: { ...settings.deviceColors },
     };
     updateSettings({ savedPresets: [...(settings.savedPresets ?? []), preset] });
-  }, [settings, selectedSourceId, updateSettings]);
+  }, [settings, selectedSourceId, activeSheetName, updateSettings]);
 
   const handleLoadPreset = useCallback((preset: LayoutPreset) => {
-    let layouts = { layoutsBySource: settings!.layoutsBySource, layoutsBySubstrate: settings!.layoutsBySubstrate };
-    for (const [sourceId, substrate] of Object.entries(preset.substrateTypes)) {
-      layouts = switchSubstrateLayout(
-        layouts, sourceId, getOwnValue(settings!.substrateTypes, sourceId) ?? "soil", substrate,
-      );
+    if (!settings) return;
+    let layouts = { layoutsBySource: settings.layoutsBySource, layoutsBySubstrate: settings.layoutsBySubstrate };
+    for (const [sourceId, next] of Object.entries(preset.substrateTypes)) {
+      const previous = sourceId === selectedSourceId ? substrate : getOwnValue(settings.substrateTypes, sourceId) ?? "soil";
+      layouts = switchSubstrateLayout(layouts, sourceId, previous, next);
     }
     updateSettings({
       ...layouts,
       layoutsBySource: withSourceLayout(layouts.layoutsBySource, preset.sourceId, preset.layout),
       selectedSourceId: preset.sourceId,
-      ftpSheetName: preset.ftpSheetName,
-      substrateTypes: { ...settings!.substrateTypes, ...preset.substrateTypes },
+      sheetName: preset.sheetName,
+      substrateTypes: { ...settings.substrateTypes, ...preset.substrateTypes },
       dateRange: preset.dateRange,
       panelSettings: preset.panelSettings,
       deviceColors: preset.deviceColors,
@@ -740,7 +701,7 @@ export default function Dashboard() {
     }
     setCustomLayoutResetKey((k) => k + 1);
     setShowSettings(false);
-  }, [settings, updateSettings, setSelectedSource]);
+  }, [settings, selectedSourceId, substrate, updateSettings, setSelectedSource]);
 
   const handleDeletePreset = useCallback((presetId: string) => {
     if (!settings) return;
@@ -760,10 +721,8 @@ export default function Dashboard() {
   const mobileConditionSummary = (() => {
     if (!selected || !settings) return "条件を表示";
     const parts: string[] = [];
-    if (selected.schemaType === "remote-ftp") {
-      parts.push(`シート ${ftpSheetName}`);
-    } else if (selected.schemaType === "m5stack" || selected.schemaType === "mechatrax") {
-      const substrate = getOwnValue(settings.substrateTypes, selected.sourceId) ?? "soil";
+    if (canSwitchSheets) parts.push(`シート ${activeSheetName}`);
+    if (hasSubstrates) {
       parts.push(SUBSTRATE_OPTIONS.find((option) => option.value === substrate)?.label ?? "培地");
     }
     if (showCropSeasonFilter) {
@@ -828,7 +787,7 @@ export default function Dashboard() {
                   {allowed.length === 0 && <option value="">(アクセス可能なソースなし)</option>}
                   {allowed.map((s) => (
                     <option key={s.sourceId} value={s.sourceId}>
-                      {s.displayName} [{s.schemaType}]
+                      {s.displayName}
                     </option>
                   ))}
                 </select>
@@ -859,37 +818,36 @@ export default function Dashboard() {
               className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-center xl:justify-end"
             >
               <div className="flex min-w-0 flex-wrap items-center justify-start gap-2 xl:justify-end">
-            {selected?.schemaType === "remote-ftp" && (
+            {canSwitchSheets && activeSheets && (
               <div className="flex items-center gap-1 min-w-0">
                 <label htmlFor="dashboard-sheet" className="text-slate-600 shrink-0 text-xs sm:text-sm">シート：</label>
                 <select
                   id="dashboard-sheet"
-                  value={ftpSheetName}
-                  onChange={(e) => { setYearOverride(null); updateSettings({ ftpSheetName: e.target.value }); }}
+                  value={activeSheetName}
+                  onChange={(e) => { setYearOverride(null); updateSettings({ sheetName: e.target.value }); }}
                   className="border rounded px-2 py-1 bg-white text-xs sm:text-sm"
                 >
-                  {sheetNames.map((name) => (
+                  {activeSheets.names.map((name) => (
                     <option key={name} value={name}>{name}</option>
                   ))}
                 </select>
               </div>
             )}
-            {(selected?.schemaType === "m5stack" || selected?.schemaType === "mechatrax") && (
+            {selected && settings && hasSubstrates && (
               <div className="flex items-center gap-1 min-w-0">
                 <label htmlFor="dashboard-substrate" className="text-slate-600 shrink-0 text-xs sm:text-sm">培地：</label>
                 <select
                   id="dashboard-substrate"
-                  value={getOwnValue(settings?.substrateTypes, selected.sourceId) ?? "soil"}
+                  value={substrate}
                   onChange={(e) => {
                     const val = e.target.value as SubstrateType;
                     updateSettings({
                       substrateTypes: {
-                        ...settings!.substrateTypes,
+                        ...settings.substrateTypes,
                         [selected.sourceId]: val,
                       },
                       ...switchSubstrateLayout(
-                        settings!, selected.sourceId,
-                        getOwnValue(settings!.substrateTypes, selected.sourceId) ?? "soil", val,
+                        settings, selected.sourceId, substrate, val,
                       ),
                     });
                   }}
@@ -1028,8 +986,8 @@ export default function Dashboard() {
                 onClick={() => {
                   if (!selected) return;
                   const name = selected.displayName.trim().replace(/[\\/:*?"<>|]/g, "_") || selected.sourceId;
-                  const sheet = selected.schemaType === "remote-ftp"
-                    ? `_${ftpSheetName.trim().replace(/[\\/:*?"<>|]/g, "_")}` : "";
+                  const sheet = canSwitchSheets && activeSheetName
+                    ? `_${activeSheetName.trim().replace(/[\\/:*?"<>|]/g, "_")}` : "";
                   downloadCsv(`${name}${sheet}_${format(new Date(), "yyyyMMdd_HHmm")}.csv`, filteredRows);
                 }}
                 disabled={!filteredRows.length}
@@ -1080,7 +1038,7 @@ export default function Dashboard() {
       )}
 
       {error && (
-        <div className="m-4 p-3 rounded bg-rose-100 text-rose-700 text-sm flex items-center gap-3">
+        <div role="alert" className="m-4 p-3 rounded bg-rose-100 text-rose-700 text-sm flex items-center gap-3">
           <span>{error}</span>
           {error.includes("429") && (
             <span className="text-xs text-rose-500">（5秒後に自動リトライ…）</span>
@@ -1113,7 +1071,7 @@ export default function Dashboard() {
                 </button>
               </div>
             )}
-            {selected?.schemaType === "m5stack" && rows !== null && !error
+            {selected && !hasSensorNumbers && rows !== null && rows.length > 0 && !error
               && (hiddenDeviceIds.size === 0 || hasVisibleSourceRows) && (
               <>
                 <LatestMeasurements rows={visibleMeasurementRows} deviceNames={deviceNames} metrics={measurementMetrics} />
@@ -1144,7 +1102,7 @@ export default function Dashboard() {
                 </p>
               </section>
             )}
-            {selected && rows !== null && deviceFilteredRows.length === 0 && (
+            {selected && rows !== null && !error && deviceFilteredRows.length === 0 && (
               <section role="status" className="mx-auto my-6 max-w-xl rounded-xl border border-slate-200 bg-white p-5 text-center shadow-sm">
                 <h2 className="text-base font-semibold text-slate-800">
                   {visibleRows.length > 0 && effectiveDeviceFilter !== "all"
@@ -1266,7 +1224,7 @@ export default function Dashboard() {
           rows={filteredRows}
           allRows={rows ?? []}
           sourceId={selectedSourceId}
-          schemaType={selected?.schemaType}
+          showWeatherOptions={Boolean(customLayout && settingsPanels.some((panel) => SHARED_METRICS.has(panel.metric)))}
           onSave={(s) => { updateSettings(s); setShowSettings(false); }}
           onClose={() => setShowSettings(false)}
           onResetLayout={handleResetLayout}
@@ -1989,13 +1947,13 @@ function UserPanelWrapper({ panelId, onRemove, children }: {
 
 // ─── Settings Modal ─────────────────────────────────────────────────────────
 
-function SettingsModal({ settings, panels, rows, allRows, sourceId, schemaType, onSave, onClose, onResetLayout, onSavePreset, onLoadPreset, onDeletePreset }: {
+function SettingsModal({ settings, panels, rows, allRows, sourceId, showWeatherOptions, onSave, onClose, onResetLayout, onSavePreset, onLoadPreset, onDeletePreset }: {
   settings: UserSettings;
   panels: SettingsPanelInfo[];
   rows: NormalizedRow[];
   allRows: NormalizedRow[];
   sourceId: string | null;
-  schemaType?: string;
+  showWeatherOptions: boolean;
   onSave: (s: Partial<UserSettings>) => void;
   onClose: () => void;
   onResetLayout: () => void;
@@ -2237,7 +2195,7 @@ function SettingsModal({ settings, panels, rows, allRows, sourceId, schemaType, 
           </div>
         </section>
 
-        {schemaType === "m5stack" && sourceId && (
+        {sourceId && (
         <section className="mb-6" hidden={category !== "display"}>
           <h3 className="font-semibold text-sm mb-2 text-slate-700">装置の表示名</h3>
           <p className="mb-2 text-xs text-slate-500">設置場所などを任意で入力します。表示名はこのブラウザーに保存され、装置番号も表示されます。</p>
@@ -2260,7 +2218,7 @@ function SettingsModal({ settings, panels, rows, allRows, sourceId, schemaType, 
         </section>
         )}
 
-        {schemaType === "m5stack" && sourceId && (
+        {sourceId && (
         <section className="mb-6" hidden={category !== "display"}>
           <h3 className="font-semibold text-sm mb-2 text-slate-700">センサーの表示</h3>
           <p className="mb-2 text-xs text-slate-500">
@@ -2288,8 +2246,7 @@ function SettingsModal({ settings, panels, rows, allRows, sourceId, schemaType, 
         </section>
         )}
 
-        {/* Device color settings — M5Stack/Mechatrax only */}
-        {schemaType !== "remote-ftp" && (
+        {deviceIds.length > 0 && (
         <section className="mb-6" hidden={category !== "display"}>
           <h3 className="font-semibold text-sm mb-2 text-slate-700">デバイス線色</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2316,7 +2273,7 @@ function SettingsModal({ settings, panels, rows, allRows, sourceId, schemaType, 
         <section className="mb-6" hidden={category !== "display"}>
           <h3 className="font-semibold text-sm mb-2 text-slate-700">表示設定</h3>
           <div className="space-y-2">
-            {schemaType === "remote-ftp" && (
+            {showWeatherOptions && (
               <>
                 <label className="inline-flex items-center gap-2 text-sm">
                   <input
@@ -2514,7 +2471,7 @@ function SettingsModal({ settings, panels, rows, allRows, sourceId, schemaType, 
               onClick={() => onSave({
                 panelSettings, deviceColors, showAirTemperature, showPrecipitation, showSunshine, showEventLabels,
                 bgColor: bgColor || undefined, chartBgColor: chartBgColor || undefined, localEvents,
-                ...(schemaType === "m5stack" && sourceId ? {
+                ...(sourceId ? {
                   deviceNamesBySource: {
                     ...settings.deviceNamesBySource,
                     [sourceId]: Object.fromEntries(Object.entries(deviceNames)

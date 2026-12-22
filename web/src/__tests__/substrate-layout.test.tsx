@@ -24,7 +24,7 @@ it("restores each substrate layout with the real responsive grid", async () => {
   const email = "layout-test@example.test";
   const key = `soil-sensor-settings-${email}`;
   const source: SourceRow = {
-    sourceId: "source", displayName: "Synthetic", schemaType: "m5stack",
+    sourceId: "source", displayName: "Synthetic",
     spreadsheetId: "book", sheetName: "measurements", headerRow: 1,
     siteId: "site", tz: "Asia/Tokyo", accessMode: "proxy", enabled: true,
   };
@@ -41,7 +41,10 @@ it("restores each substrate layout with the real responsive grid", async () => {
     acl: [{ email, sourceId: source.sourceId, permission: "read" }],
     theme: DEFAULT_THEME, layouts: [],
   });
-  vi.spyOn(api, "loadDataSource").mockResolvedValue({ source, rows: [] });
+  vi.spyOn(api, "loadDataSource").mockResolvedValue({
+    source, rows: [], sheetName: source.sheetName, sheetNames: [source.sheetName],
+    fields: ["ts", "deviceId", "vwc_pct", "vwc_rock_pct", "ec_bulk_dsm", "ec_pore_dsm", "temperature_c", "battery_v"],
+  });
   vi.spyOn(api, "loadSourceEvents").mockResolvedValue({ events: [], replacements: [] });
   useApp.getState().setSelectedSource(null);
   useApp.getState().setUser({ email, idToken: "synthetic-token" });

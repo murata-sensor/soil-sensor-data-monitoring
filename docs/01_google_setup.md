@@ -41,7 +41,7 @@ Registry は「どのデータソースがあるか」「誰が何を見られ�
 
 | タブ | A1 から順に入力するヘッダ |
 | --- | --- |
-| `sources` | `sourceId,displayName,schemaType,spreadsheetId,sheetName,headerRow,tz,accessMode,enabled,notes` |
+| `sources` | `sourceId,displayName,spreadsheetId,sheetName,headerRow,tz,accessMode,enabled,notes` |
 | `users` | `email,role,enabled` |
 | `acl` | `email,sourceId,permission` |
 | `theme` | `themeId,json` |
@@ -50,8 +50,7 @@ Registry は「どのデータソースがあるか」「誰が何を見られ�
 | `sources` の列 | 値の例 | 意味 |
 | --- | --- | --- |
 | `sourceId` | `src-001` | 内部 ID。英数字とハイフンを使う |
-| `displayName` | `A 棟 M5Stack` | ダッシュボードの表示名 |
-| `schemaType` | `m5stack` / `mechatrax` / `pc-serial` / `remote-ftp` | データ形式。`remote-ftp` は取り込み済みデータの閲覧用 |
+| `displayName` | `A 棟 土壌センサー` | ダッシュボードの表示名 |
 | `spreadsheetId` | `1abcDEF...xyz` | 実データ用スプレッドシートの ID |
 | `sheetName` | `soil_sensor` | データが入っているタブ名 |
 | `headerRow` | `1` | ヘッダの行番号 |
@@ -74,11 +73,12 @@ Registry は「どのデータソースがあるか」「誰が何を見られ�
 
 ### 1-5. データ用スプレッドシートを準備する
 
-- **M5Stack / Mechatrax / PC シリアルの新規案件**: データ用シートを作り、
+- **ロガーの新規案件**: データ用シートを作り、送信形式に合わせて
   [GAS の受信 API](04_gas_setup.md) を配置します。
 - **既存案件**: 現在のデータ用シートを使えます。取り込み済みの FTP データも同様に閲覧できますが、新規 FTP 取り込みは行いません。
 
-データ用シートの ID とタブ名を Registry の `sources` に登録します。
+データ用シートの ID とタブ名を Registry の `sources` に登録します。機器や取り込み経路を表す `schemaType` は不要です。
+シートのヘッダーに測定時刻と測定項目が分かる列名を使います。対応する列名や追加タブの設定は[管理者ガイド](05_admin_guide.md#1-2-sources-シート)を参照してください。
 閲覧用 GAS の実行者には必要なシートのみ「閲覧者」共有し、照会だけを行う利用者には直接共有しません。
 既存のリンク・グループ共有やウェブ公開にも注意してください。
 

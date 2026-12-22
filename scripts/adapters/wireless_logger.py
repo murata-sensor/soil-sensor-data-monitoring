@@ -1,10 +1,10 @@
-"""M5Stack data-source adapter (SPEC §4.2, m5stack)."""
+"""Offline adapter for wireless logger measurements (SPEC §4.2)."""
 
 from __future__ import annotations
 
 from .normalized import NormalizedRow, to_float
 
-KEY = "m5stack"
+KEY = "wireless-logger"
 
 # raw header -> NormalizedRow field
 HEADER_MAP = {

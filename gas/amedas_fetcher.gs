@@ -1,5 +1,5 @@
 /**
- * AMeDAS (気象庁) lookup helper for mechatrax_receiver.
+ * AMeDAS (気象庁) lookup helper for weather_logger_receiver.
  *
  * `amedasLookup(lat, lon, when)` returns { airTemp, precip, sunshine } from
  * the nearest active AMeDAS observation point, using the public 10-minute

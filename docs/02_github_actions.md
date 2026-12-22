@@ -3,7 +3,7 @@
 GitHub Actions では CI と Pages デプロイを実行します。Pages の Variables は
 [GitHub Pages デプロイ手順](03_pages_deploy.md#1-variables-を登録する)に従って設定します。
 現在のワークフローにデータ取り込み用の Secrets は不要です。
-M5Stack・Mechatrax・PC シリアルの取り込みは [GAS](04_gas_setup.md) で行います。
+各ロガーからの測定データの取り込みは [GAS](04_gas_setup.md) で行います。
 
 ## 旧 FTP 運用の停止
 
@@ -21,5 +21,7 @@ M5Stack・Mechatrax・PC シリアルの取り込みは [GAS](04_gas_setup.md) �
 ## 取り込み済みのデータを閲覧する
 
 既存の `sensor_raw`・`sensor_9am` や許可済みの過去年タブは削除せず、引き続き表示できます。
-Registry の `sources` に `schemaType=remote-ftp` として登録し、GAS の閲覧実行者にのみ
-必要な読み取り権限を付けます。利用者への許可は [管理者ガイド](05_admin_guide.md) に従い `users`・`acl` で設定します。
+新たに登録する場合は Registry の `sources.sheetName` に主タブ（例: `sensor_raw`）を指定し、
+追加で表示する `sensor_9am` や過去年タブは `allowedSheetNames` に JSON 配列で指定します。
+既存の `schemaType=remote-ftp` 行では、従来どおり `sensor_raw` と `sensor_9am` が候補になります。
+GAS の閲覧実行者にのみ必要な読み取り権限を付け、利用者への許可は [管理者ガイド](05_admin_guide.md) に従い `users`・`acl` で設定します。

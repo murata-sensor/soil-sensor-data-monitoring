@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveGaugeRanges, selectLayoutForYear, type LayoutConfig } from "../layoutConfig";
 import { parseLayouts } from "../api/sheets";
-import { dateRangeToMs, loadSettings, saveSettings, switchSubstrateLayout, withSourceLayout, type DateRange, type UserSettings } from "../settings";
+import {
+  dateRangeToMs, loadSettings, saveSettings, switchSubstrateLayout, withSourceLayout,
+  type DateRange, type LayoutPreset, type UserSettings,
+} from "../settings";
 
 const layout = [{ i: "vwc", x: 0, y: 0, w: 12, h: 4 }];
 
@@ -126,7 +129,7 @@ describe("damaged stored dashboard settings", () => {
     sourceId: "source-a", layout, ftpSheetName: "sensor_2025", dateRange: { type: "all" },
     substrateTypes: { "source-a": "cocopeat" }, panelSettings: { vwc: { yMin: 0 } },
     deviceColors: { "synthetic-device": "#123456" },
-  };
+  } satisfies Omit<LayoutPreset, "sheetName"> & { ftpSheetName: string };
 
   function store(value: unknown) {
     localStorage.setItem(key(email), JSON.stringify(value));
@@ -167,7 +170,7 @@ describe("damaged stored dashboard settings", () => {
     });
     expect(loadSettings(email)).toMatchObject({
       showAirTemperature: false, showPrecipitation: false, showSunshine: false, showEventLabels: true,
-      selectedSourceId: null, ftpSheetName: "sensor_raw", textOverrides: { "user-text-a": "Preserved note" },
+      selectedSourceId: null, sheetName: null, textOverrides: { "user-text-a": "Preserved note" },
     });
     expect(loadSettings(email).bgColor).toBeUndefined();
     expect(loadSettings(email).chartBgColor).toBeUndefined();
@@ -245,13 +248,15 @@ describe("damaged stored dashboard settings", () => {
   });
 
   it("recovers nested preset settings before they can be applied to the dashboard", () => {
-    store({ savedPresets: [null, preset, { ...preset, id: 42 }, {
+    store({ ftpSheetName: "sensor_raw", savedPresets: [null, preset, { ...preset, id: 42 }, {
       ...preset, id: "damaged-preset", layout: "broken", sourceId: {}, ftpSheetName: {},
       substrateTypes: { "source-a": "unknown" }, dateRange: null, panelSettings: null, deviceColors: null,
     }] });
     const settings = loadSettings(email);
-    expect(settings.savedPresets).toEqual([preset, {
-      ...preset, id: "damaged-preset", layout: null, sourceId: null, ftpSheetName: "sensor_raw",
+    expect(settings.sheetName).toBe("sensor_raw");
+    const { ftpSheetName, ...presetSettings } = preset;
+    expect(settings.savedPresets).toEqual([{ ...presetSettings, sheetName: ftpSheetName }, {
+      ...presetSettings, id: "damaged-preset", layout: null, sourceId: null, sheetName: null,
       substrateTypes: {}, dateRange: { type: "last7d" }, panelSettings: {}, deviceColors: {},
     }]);
   });
@@ -267,11 +272,12 @@ describe("damaged stored dashboard settings", () => {
   );
 
   it("preserves valid settings and presets without rewriting storage during recovery", () => {
+    const { ftpSheetName, ...presetSettings } = preset;
     const valid: UserSettings = {
       ...loadSettings(email), dateRange: { type: "custom", start: "2026-10-01", end: "2026-10-23" },
       userChartPanels: [{ ...chart, metric: "temperature_c", yMin: -5, yMax: 35 }],
       userTextPanels: [{ ...text, type: "text", align: "center", fontSize: "1.2rem", contentRef: 0 }],
-      savedPresets: [{ ...preset, dateRange: { type: "all" }, substrateTypes: { "source-a": "cocopeat" } }],
+      savedPresets: [{ ...presetSettings, sheetName: ftpSheetName }],
       localEvents: [event], layoutsBySource: { "source-a": layout }, substrateTypes: { "source-a": "all" },
       selectedSourceId: "source-a", bgColor: "#123456", chartBgColor: "#abcdef",
     };

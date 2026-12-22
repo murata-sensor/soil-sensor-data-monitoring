@@ -11,14 +11,14 @@ GitHub Pages 上の SPA で可視化する。閲覧は Google アカウントで
 
 対応する4系統のシステムを単一フロントエンドで扱えるようにする：
 
-| ID | 系統 | 書込経路 | スプレッドシートのオーナー |
+| 形式 | 系統 | 書込経路 | スプレッドシートのオーナー |
 | --- | --- | --- | --- |
 | `remote-ftp` | リモート案件の取り込み済みデータ | 新規取り込みは終了 | 既存シートの所有者 |
-| `m5stack` | M5Stack ロガー | デバイスから GAS WebApp に HTTP POST | **案件ごとに別の Google アカウント**（既存運用のスプレッドシート） |
-| `mechatrax` | Mechatrax Raspberry Pi ロガー | RasPi から GAS WebApp に HTTP POST、GAS が GPS→アメダス天気を付加 | **案件ごとに別の Google アカウント**（既存運用のスプレッドシート） |
+| `wireless-logger` | 無線ロガー | デバイスから GAS WebApp に HTTP POST | **案件ごとに別の Google アカウント**（既存運用のスプレッドシート） |
+| `weather-logger` | 気象データ付きロガー | デバイスから GAS WebApp に HTTP POST、GAS が位置情報から気象を付加 | **案件ごとに別の Google アカウント**（既存運用のスプレッドシート） |
 | `pc-serial` | PC 直結シリアルロガー（soil-sensor-samples-python） | PC から GAS WebApp に HTTP POST | 案件ごと（選択可） |
 
-`m5stack` と `mechatrax` については **既存スプレッドシート（過去データ含む）をそのまま参照可能**
+無線・気象データ付きロガーについては **既存スプレッドシート（過去データ含む）をそのまま参照可能**
 にすることが要件。本リポジトリで新規に作るのはレジストリ（コントロールプレーン）と SPA／取り込みスクリプトのみ。
 
 ## 2. 非機能要件 / セキュリティ原則
@@ -40,9 +40,9 @@ GitHub Pages 上の SPA で可視化する。閲覧は Google アカウントで
 ```
                   ┌── 取り込み済み FTP データ（新規書き込みなし）─────────────┐
                   │                                                            │
-  データソース ──┼── M5Stack ────────► GAS WebApp ───────────► Sheets API ──┤── 各案件の Spreadsheet
+  データソース ──┼── 無線ロガー ──────► GAS WebApp ───────────► Sheets API ──┤── 各案件の Spreadsheet
                   │                                                            │   （オーナーは案件主／本プロジェクト）
-                  ├── Mechatrax RasPi ► GAS WebApp + AMeDAS ─► Sheets API ──┤
+                  ├── 気象付きロガー ──► GAS WebApp + AMeDAS ─► Sheets API ──┤
                   │                                                            │
                   └── PC シリアル ─────► GAS WebApp ───────────► Sheets API ──┘
 
@@ -81,34 +81,35 @@ Firebase + Proxy が必須。GAS が自分の実行者権限でスプレッド�
 | `ec_pore_dsm` | number? | 土壌溶液 EC |
 | `ec_pore_coco_dsm` | number? | ココ補正 pore EC |
 | `battery_v` | number? | バッテリー電圧 |
-| `battery_pct` | number? | 残量% (mechatrax) |
-| `error_flag` | number? | M5Stack のエラーフラグ |
+| `battery_pct` | number? | バッテリー残量 (%) |
+| `error_flag` | number? | エラーフラグ |
 | `rssi_dbm` | number? | Wi-Fi / セル RSSI |
-| `air_temp_c` | number? | 外気温（mechatrax は AC 列、他は weather シート） |
+| `air_temp_c` | number? | 外気温 |
 | `precip_1h_mm` | number? | 1h 降水量 |
 | `sunshine_1h_h` | number? | 1h 日照時間 |
 
-欠損列は `undefined` のままにする。スキーマアダプタが各ソースの列名から正規化モデルへマップする。
+閲覧 Proxy が各シートのヘッダー名を正規化モデルへマップする。未認識の列は返さず、欠損値は `undefined` のままにする。
+共通フィールド名を測定シートのヘッダーとして使うこともできる（`sourceId` はシートではなく Registry の設定）。
 
-### 4.2 スキーマ別の生データ列（アダプタ入力）
+### 4.2 既存シートのヘッダー例
 
-#### `m5stack`（列レイアウト準拠：A〜M）
+#### 無線ロガー（列レイアウト：A〜M）
 
 ```
-A Date, B SerialNumber, C Date from M5Stack, D Battery(V), E Temperature(degC),
+A Date, B SerialNumber, C Date from logger, D Battery(V), E Temperature(degC),
 F VWC(%), G VWC Coconut Peat(%), H VWC Rock Wool(%),
 I EC bulk(dS/m), J EC pore(dS/m), K EC pore Coco(dS/m),
 L Error flag, M WiFi RSI(dBm)
 ```
 
-- Cloud Logger の CSV 形式もヘッダー名で対応する。`Firmware`、`Id`、`Core2 Battery(V)` は
-  正規化モデルに対応する項目がないため読み飛ばす。列順は問わない。
-- Cloud Logger 形式の別名: `VWC rock(%)` / `VWC coco(%)`、
+- 別の列順・表記のログもヘッダー名で判定する。ファームウェア情報、内部 ID、
+  ロガー本体の電池電圧など、正規化モデルの対象外の列は読み飛ばす。
+- 対応する別名: `VWC rock(%)` / `VWC coco(%)`、
   `EC pore coco(dS/m)`、`Error`、`WiFi RSSI(dBm)`。
 - `ts = A`、`deviceId = B`。
 - 1 デバイス = 1 スプレッドシート（または 1 シート）想定。`siteId` はレジストリで紐付け。
 
-#### `mechatrax`（列レイアウト準拠：A〜AE）
+#### 気象データ付きロガー（列レイアウト：A〜AE）
 
 ```
 A Date, B MCC, C MNC, D area code, E cell id,
@@ -138,8 +139,8 @@ H EC bulk(dS/m), I EC pore(dS/m), J EC pore Coco(dS/m)
 
 - `ts = A`、`deviceId = B`。書き込みは `gas/pc_serial_receiver.gs`。
 - 送信元は [soil-sensor-samples-python](https://github.com/murata-sensor/soil-sensor-samples-python)
-  の `examples/continuous_log.py --upload-url ...`（SLT5005〜SLT5009 を RS-232C / RS-485 / SDI-12 で読む PC）。
-- `m5stack` と同じ測定項目を扱うが、有線接続なので `Error flag` / `WiFi RSI(dBm)` 列を持たない。
+  の `examples/continuous_log.py --upload-url ...`（土壌センサと RS-232C / RS-485 / SDI-12 で通信する PC）。
+- 無線ロガーと同じ測定項目を扱うが、`Error flag` / `WiFi RSI(dBm)` 列を持たない。
 - 1 本のバス上の複数センサは `SerialNumber` で区別するため、**1 シートに混在させてよい**。
 
 #### `remote-ftp`（取り込み済みデータ）
@@ -174,8 +175,8 @@ Firebase のログイン成功・認証ユーザー作成とは別で、未登�
 
 | sourceId | displayName | enabled |
 | --- | --- | --- |
-| `src-001` | M5 A 棟 | TRUE |
-| `src-002` | Mechatrax B 棟 | TRUE |
+| `src-001` | A 棟 土壌センサー | TRUE |
+| `src-002` | B 棟 土壌・気象 | TRUE |
 | `src-003` | リモート C 圃場 | TRUE |
 
 `users`:
@@ -207,16 +208,19 @@ Firebase のログイン成功・認証ユーザー作成とは別で、未登�
 | 列 | 例 | 説明 |
 | --- | --- | --- |
 | `sourceId` | `src-001` | 内部ID（英数字） |
-| `displayName` | `A 圃場 M5Stack` | UI 表示名（PIIにならないよう注意） |
-| `schemaType` | `m5stack` / `mechatrax` / `pc-serial` / `remote-ftp` | アダプタ選択 |
+| `displayName` | `A 圃場 土壌センサー` | UI 表示名（PIIにならないよう注意） |
 | `spreadsheetId` | `1abc...` | 実データ Spreadsheet ID |
 | `sheetName` | `soil_sensor` | タブ名 |
+| `allowedSheetNames` | `["sensor_2025"]` | 追加で閲覧を許可するタブ（任意、JSON 配列） |
 | `headerRow` | `1` | ヘッダ行番号 |
 | `siteId` | `site-a` | 圃場ID |
 | `tz` | `Asia/Tokyo` | タイムゾーン |
 | `accessMode` | `proxy` | 旧行の `direct` も Proxy 経由 |
 | `enabled` | `TRUE` | 無効化フラグ |
 | `notes` | | 任意メモ |
+
+`schemaType` は不要。既存の `remote-ftp` 行の標準タブへの許可は互換性のために維持する。
+その列を削除する場合は、必要な追加タブを `allowedSheetNames` に明示する。
 
 ### 5.2 `users` シート
 
@@ -387,41 +391,33 @@ Firebase のログイン成功・認証ユーザー作成とは別で、未登�
   - `/admin` — Sources / Users / ACL / Theme / Layouts 編集（GAS Admin API 経由で書込）。
 - **期間フィルタ**: 24h / 3d / 7d / 30d / all / custom（カスタム日付範囲）。ユーザーごとに localStorage で保持。
 - **カスタムレイアウト**: `layouts` シートに JSON 定義がある場合は `react-grid-layout` でグリッド配置。
-  - 無い場合は `schemaType` ごとの既定レイアウト or `remote-ftp` は自動生成。
-- ダッシュボード内のチャート構成は `schemaType` ごとに既定レイアウトを持ち、`theme` でユーザカスタム可。
-  - 共通: VWC ライン / Bulk EC ライン / 気温・降水複合 / バッテリー監視カード。
-  - `m5stack` 追加: Error flag / WiFi RSSI 系列。
-  - `mechatrax` 追加: 外気温・1h 降水・1h 日照（AMeDAS 由来）／バッテリー残量%。
-  - `pc-serial` 追加: なし（共通レイアウトのみ。`SerialNumber` ごとに系列分割）。
-  - `remote-ftp` 追加: 朝9時抽出タブ（`sensor_9am` シート切替）+ イベント注釈縦線。
+  - 無い場合は測定列に応じた既定レイアウト。機器IDとセンサー番号があれば、機器ごとの列を自動生成する。
+- 既定のグラフは測定シートにある列に基づく。気象・電池残量・無線情報なども対応する列があるときだけ追加する。
+- 許可された測定タブが複数ある場合は、機器や取り込み元を問わずシート選択を表示する。
 - **レスポンシブ対応**: モバイルでは 2 カラム自動スタック。ドラッグ・リサイズ無効化。
 - CSV ダウンロード：現在表示中のソースの期間フィルタ済みデータを正規化モデルとして書き出す。
 
-## 8. スキーマアダプタ実装方針
+## 8. 閲覧用の列判定
 
-- TypeScript 側 `web/src/adapters/{m5stack,mechatrax,pcSerial,remoteFtp}.ts` を新設。
-  - 入力: Sheets API `values.get` の `string[][]`（ヘッダ＋データ行）
-  - 出力: `NormalizedRow[]`（§4.1）
-- 各アダプタは「**ヘッダ名 → 正規化キー**」の対応表で実装し、列順変動に頑健にする。
-- 型変換ルール：
-  - 数値カラムは `Number(cell)`、空文字／NaN は `undefined`。
-  - 日付カラムはタイムゾーン `tz`（`sources.tz`）でパース。
-- Python 側にも同じ正規化を行うアダプタを `scripts/adapters/` に置く（CI テスト共通化）。
-- 案件によりヘッダ表記が揺れる場合に備え、レジストリ `sources` 行に `columnMap`（JSON 文字列）列を追加して
-  個別オーバライドできるようにする（v2.1 で実装）。
+- 閲覧 Proxy の `measurements` アクションで時刻・機器ID・測定項目の列名を判定し、必要な単位換算（例: mV から V）を行う。
+- 共通列名を優先し、別名が複数あるときも列順ではなく定義した優先順で一つを採用する。`locTemp` などの観測点コードは測定値として扱わない。
+- 許可したタブ名と正規化したヘッダー・セルだけをフロントに返す。フロントは数値列の空文字や非有限値を欠測とする。
+- 列名・単位が独自の場合は、共通のヘッダー名と単位に揃えた閲覧用タブを登録する。取り込み用シートはそのままでよい。
+- Python のアダプタ（`scripts/adapters/`）はファイル形式が分かっているオフライン処理用で、閲覧設定とは独立する。
+  無線・気象データ付きロガーの形式キーはそれぞれ `wireless-logger` / `weather-logger`。
 
 ## 9. 取り込み（書き込み）系
 
 | 系統 | 書き手 | 場所 |
 | --- | --- | --- |
 | `remote-ftp` | 廃止 | 閲覧・エクスポートのみ継続 |
-| `m5stack` | GAS WebApp | `gas/m5stack_receiver.gs` |
-| `mechatrax` | GAS WebApp + AMeDAS フェッチャ | `gas/mechatrax_receiver.gs`（新規）, `gas/amedas_fetcher.gs`（新規） |
+| `wireless-logger` | GAS WebApp | `gas/wireless_logger_receiver.gs` |
+| `weather-logger` | GAS WebApp + AMeDAS フェッチャ | `gas/weather_logger_receiver.gs`, `gas/amedas_fetcher.gs` |
 | `pc-serial` | GAS WebApp | `gas/pc_serial_receiver.gs` |
 
 - GAS 側はいずれも `Script Properties` の `INGEST_TOKEN` でデバイス認証。
 - 書込スプレッドシートの ID は GAS の `Script Properties` に保持（リポジトリには出さない）。
-- M5Stack / Mechatrax の **既存運用スプレッドシートに後付けで追記する**ことも可能（GAS を当該スプレッドシートに紐付けて公開）。
+- 無線・気象データ付きロガーの **既存運用スプレッドシートに後付けで追記する**ことも可能（GAS を当該スプレッドシートに紐付けて公開）。
 
 ### 9.1 旧 FTP アラートの記録形式
 
@@ -508,6 +504,7 @@ Firebase のログイン成功・認証ユーザー作成とは別で、未登�
 共通しきい値は現在および後から測定記録が入る機器に適用する。既存の個別設定を残し、共通しきい値より優先する。
 個別設定を解除した機器は共通しきい値に戻り、共通しきい値がなければ監視対象外になる。
 しきい値と現在の測定単位が一致しない場合は比較しない。
+通知に使う列と単位は閲覧 Proxy と同じヘッダー判定を使う。列が無い項目のしきい値は設定できない。
 最新の測定値が下限未満または上限超過の機器は、プッシュの利用有無にかかわらず、データソースの画面上部に表示する。しきい値と等しい値は範囲内とする。
 バッテリーは下限のみ、各 VWC（一般土壌・ココピート・ロックウール）、EC（Bulk・間隙水・ココピート間隙水）、土壌温度は上限・下限を独立して設定する。条件ごとに共通設定と個別設定を適用する。
 Web プッシュは利用者が個別に許可・登録したブラウザーだけに FCM HTTP v1 で送信し、送信時も Registry の有効状態と閲覧権限を確認する。
@@ -517,8 +514,8 @@ FCM に渡す通知データにはメールアドレス、機器名、測定値�
 
 | データソース | 機器識別子 | 対象の計測列 |
 | --- | --- | --- |
-| M5Stack / PC シリアル | `SerialNumber` | Battery: `Battery(V)`、VWC: `VWC(%)` / `VWC Coconut Peat(%)` / `VWC Rock Wool(%)`、EC: `EC bulk(dS/m)` / `EC pore(dS/m)` / `EC pore Coco(dS/m)`、土壌温度: `Temperature(degC)` |
-| Mechatrax | `SerialNumber` | Battery: 残量（%）を優先し、なければ `Battery_voltage(mV)` を V に換算。VWC: `VWC(%)` / `VWC_coco(%)` / `VWC_rock(%)`、EC: `EC bulk(dS/m)` / `EC_pore(dS/m)` / `EC_porecoco(dS/m)`、土壌温度: `Temperature(degC)` |
+| 無線ロガー / PC シリアル | `SerialNumber` | Battery: `Battery(V)`、VWC: `VWC(%)` / `VWC Coconut Peat(%)` / `VWC Rock Wool(%)`、EC: `EC bulk(dS/m)` / `EC pore(dS/m)` / `EC pore Coco(dS/m)`、土壌温度: `Temperature(degC)` |
+| 気象データ付きロガー | `SerialNumber` | Battery: 残量（%）を優先し、なければ `Battery_voltage(mV)` を V に換算。VWC: `VWC(%)` / `VWC_coco(%)` / `VWC_rock(%)`、EC: `EC bulk(dS/m)` / `EC_pore(dS/m)` / `EC_porecoco(dS/m)`、土壌温度: `Temperature(degC)` |
 | FTP | `addr` | Battery: `battery2` または `battery2[V]`、VWC: `vwc` / `vwc_coco` / `vwc_rock`、EC: `bulk_ec` / `pore_ec` / `pore_ec_coco`、土壌温度: `soil_temp`（各単位付き列名も可） |
 
 `processBatteryNotifications` は登録した通常の記録タブの最新測定を定期判定し、条件に該当したときと、その条件の範囲内に復旧したときに通知する。
@@ -560,15 +557,15 @@ FCM に渡す通知データにはメールアドレス、機器名、測定値�
 ## 13. 既存運用スプレッドシートの取り込み手順（運用ノート）
 
 1. 案件主に依頼して対象スプレッドシートを **閲覧 GAS の実行者** に共有してもらう。一般閲覧者には直接共有しない。
-2. レジストリ `sources` に行を追加（`schemaType` を選び、`spreadsheetId` / `sheetName` / `headerRow` / `accessMode` を入力）。
+2. レジストリ `sources` に行を追加し、`spreadsheetId` / `sheetName` / `headerRow` / `accessMode` を入力する。
 3. レジストリ `acl` に閲覧者を追加。
 4. SPA を再読み込みして `sources` ドロップダウンに表示されることを確認。
-5. ヘッダ名が想定と異なる場合は `sources.columnMap` で上書きする（v2.1）。
+5. ヘッダー名が認識されない場合は、共通列名を設定した閲覧用タブを登録する。
 
 ## 14. 旧仕様からの差分（v1 → v2）
 
 - 旧 `sensor_raw` / `sensor_9am` の単一スキーマ前提を廃止。代わりに **データソースごとに別スプレッドシート**を許容。
 - `config` シート（サイト定義）と `users` シートを **レジストリ Spreadsheet** に統合し、`sources` / `acl` を追加。
 - フロントは単一 Spreadsheet 直読みから「**レジストリ → 動的に対象 Spreadsheet を選択**」モデルへ。
-- M5Stack / Mechatrax の既存運用スプレッドシートをそのまま参照する読み取り経路を追加（方式 A / B）。
-- 気象データは案件により Open-Meteo（旧仕様）または AMeDAS（mechatrax 系統で GAS が付与済み）を使い分け。
+- 無線・気象データ付きロガーの既存運用スプレッドシートをそのまま参照する読み取り経路を追加。
+- 気象データは案件により Open-Meteo（旧仕様）または AMeDAS（受信時に GAS が付与済み）を使い分け。

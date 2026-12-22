@@ -2,8 +2,8 @@
  * PC serial logger -> GAS WebApp receiver (SPEC §4.2 pc-serial).
  *
  * Receives measurements from a PC running the soil-sensor-samples-python
- * examples (`continuous_log.py --upload-url ...`), which read SLT5005-SLT5009
- * sensors over RS-232C / RS-485 / SDI-12.
+ * examples (`continuous_log.py --upload-url ...`), which read soil sensors
+ * over RS-232C / RS-485 / SDI-12.
  *
  * POST JSON — one row:
  *   {

@@ -1,7 +1,7 @@
 """Schema adapters that normalize per-source spreadsheet rows.
 
 Each adapter exposes:
-    KEY: str                           — schema identifier (matches sources.schemaType)
+    KEY: str                           — format identifier for offline parsing
     HEADER_MAP: dict[str, str]         — raw header -> NormalizedRow attribute
     to_normalized(values: list[list[str]]) -> list[NormalizedRow]
 
@@ -11,12 +11,12 @@ the first row is the header row; subsequent rows are data.
 
 from __future__ import annotations
 
-from . import m5stack, mechatrax, pc_serial, remote_ftp
+from . import pc_serial, remote_ftp, weather_logger, wireless_logger
 from .normalized import NormalizedRow
 
 ADAPTERS = {
-    m5stack.KEY: m5stack,
-    mechatrax.KEY: mechatrax,
+    wireless_logger.KEY: wireless_logger,
+    weather_logger.KEY: weather_logger,
     pc_serial.KEY: pc_serial,
     remote_ftp.KEY: remote_ftp,
 }
@@ -24,7 +24,7 @@ ADAPTERS = {
 
 def to_normalized(schema_type: str, values: list[list[str]]) -> list[NormalizedRow]:
     if schema_type not in ADAPTERS:
-        raise ValueError(f"unknown schemaType: {schema_type}")
+        raise ValueError(f"unknown measurement format {schema_type!r}; expected one of {', '.join(ADAPTERS)}")
     return ADAPTERS[schema_type].to_normalized(values)
 
 

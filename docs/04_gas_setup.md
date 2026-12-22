@@ -7,13 +7,13 @@ GAS は用途ごとにプロジェクトを分けます。特に Registry の管
 
 | 種類 | バインドするスプレッドシート | 配置するファイル | 用途 |
 | ---- | ---------------------------- | ---------------- | ---- |
-| **(A) 受信用** | M5Stack / Mechatrax / PC の **各データ用スプレッドシート** に1つずつ | `m5stack_receiver.gs` / `mechatrax_receiver.gs`（+ `amedas_fetcher.gs`）/ `pc_serial_receiver.gs` | デバイスからの POST を受けて行を追記 |
+| **(A) 受信用** | **各データ用スプレッドシート** に1つずつ | `wireless_logger_receiver.gs` / `weather_logger_receiver.gs`（+ `amedas_fetcher.gs`）/ `pc_serial_receiver.gs` | デバイスからの POST を受けて行を追記 |
 | **(B) Registry 管理用** | Registry にバインド、または ID 指定の独立プロジェクト | `admin_api.gs`（Firebase では + `firebase_auth.gs`） | 管理画面の読み書き |
 | **(B) Registry 閲覧用** | 管理用とは別プロジェクト。同じ Registry を参照 | `read_proxy.gs`（Firebase では + `firebase_auth.gs`、個人通知では + `battery_notifications.gs`） | 閲覧 Proxy。Firebase では必須 |
 | **(C) 旧アラート送信用** | 既存の FTP データ用スプレッドシート | `alert_mailer.gs` | FTP 取り込み終了に伴い、既存トリガーの停止を確認 |
 
 > 旧 v1 にあった `weather_fetcher.gs`（Open-Meteo）はリポジトリに残っていますが、
-> 新しい `amedas_fetcher.gs` の方を mechatrax 用に使います。
+> 受信時に気象を付加する構成では `amedas_fetcher.gs` を使います。
 
 ---
 
@@ -32,8 +32,8 @@ GAS は用途ごとにプロジェクトを分けます。特に Registry の管
 
 1. GAS エディタ左サイドバーの「**ファイル**」セクションに `Code.gs` がある
 2. ファイル名右の「**︙**」（三点メニュー）→ 「**削除**」 → 「OK」
-3. 「ファイル」セクションの **「+」** → 「**スクリプト**」 を選び、リポジトリ側のファイル名と同じ名前を入力（例: `m5stack_receiver`、`.gs` は自動付与）
-4. リポジトリの `gas/m5stack_receiver.gs` を VS Code 等で開いて **全文コピー**
+3. 「ファイル」セクションの **「+」** → 「**スクリプト**」 を選び、リポジトリ側のファイル名と同じ名前を入力（例: `wireless_logger_receiver`、`.gs` は自動付与）
+4. リポジトリの該当するスクリプトを VS Code 等で開いて **全文コピー**
 5. GAS エディタの空のスクリプトに **全文貼り付け**
 6. 上部の **💾 保存** アイコン（または `Ctrl+S`）で保存
 7. 複数ファイルを貼るときは 3-6 を繰り返す
@@ -71,15 +71,26 @@ GAS は用途ごとにプロジェクトを分けます。特に Registry の管
 
 > **新しいデプロイにすると URL が変わる** ので、運用後は「デプロイを管理 → 編集 → 新バージョン」の流れを必ず使うこと。
 
+### 既存の受信デプロイを更新する場合
+
+無線ロガー・気象データ付きロガーの既存プロジェクトでは、保存先を指定している場合、
+旧 `*_TARGET_SHEET` プロパティの値を `TARGET_SHEET` に設定してから更新します。
+旧設定だけが残っていると `target_sheet_migration_required` を返し、別のタブへの誤書き込みを防ぎます。
+保存先を指定していなければ、引き続き既定の `soil_sensor` に書き込みます。
+PC シリアル受信の `PC_SERIAL_TARGET_SHEET` は変更不要です。
+
+旧受信スクリプトを新しいファイルの内容で置き換えます。新旧の `doPost` を同じプロジェクトに併置しないでください。
+[既存デプロイを更新](#0-5-デプロイ後にコードを修正したときの再デプロイ)すれば URL は変わらず、POST の項目名や既存シートの列順・見出しも変更不要です。
+
 ---
 
-## A. 受信用 GAS（M5Stack）
+## A. 受信用 GAS（無線ロガー）
 
-M5Stack のデータ用スプレッドシート 1 つに対して、この設定を 1 回行います。
+無線ロガーのデータ用スプレッドシート 1 つに対して、この設定を 1 回行います。
 
 ### A-1. ファイルを配置
 
-0-1 〜 0-2 の手順で **M5Stack のデータ用スプレッドシート** に紐付けて、`gas/m5stack_receiver.gs` を貼る。
+0-1 〜 0-2 の手順で **データ用スプレッドシート** に紐付けて、`gas/wireless_logger_receiver.gs` を貼る。
 
 ### A-2. スクリプトプロパティ
 
@@ -87,75 +98,71 @@ M5Stack のデータ用スプレッドシート 1 つに対して、この設定
 
 | キー | 値 | 必須 |
 | --- | --- | --- |
-| `INGEST_TOKEN` | M5Stack と共有する任意のランダム文字列（例: `9a7b3c2d1e4f...`） | 必須 |
-| `M5_TARGET_SHEET` | 書き込み先シート名。デフォルト `soil_sensor` | 任意 |
+| `INGEST_TOKEN` | 送信側と共有する任意のランダム文字列 | 必須 |
+| `TARGET_SHEET` | 書き込み先シート名。デフォルト `soil_sensor` | 任意 |
 
 ### A-3. WebApp デプロイ
 
-0-4 の手順でデプロイ → ウェブアプリ URL を控える。これを **M5Stack 側の POST 先 URL** にする。
+0-4 の手順でデプロイ → ウェブアプリ URL を控える。これを **送信側の POST 先 URL** にする。
 
-### A-4. ヘッダを 1 回だけ整える
+### A-4. POST フォーマット
 
-最初の POST 前に、シートのヘッダ行（A〜M）を作っておくと表示が綺麗。
-GAS エディタの関数ドロップダウン（上部・▶ 実行ボタンの左）から `addM5StackHeader` を選んで ▶ を押す。
+ウェブアプリ URL に `Content-Type: application/json` で送信します。
 
-### A-5. M5Stack 側サンプル POST
-
-```cpp
-HTTPClient http;
-http.begin("https://script.google.com/macros/s/XXXXX/exec");
-http.addHeader("Content-Type", "application/json");
-String body = "{\"token\":\"<INGEST_TOKEN>\","
-              "\"serialNumber\":\"24026902\","
-              "\"battery_v\":4.83,"
-              "\"temperature_c\":21.31,"
-              "\"vwc_pct\":0.0,"
-              "\"vwc_coco_pct\":0.1,"
-              "\"vwc_rock_pct\":0.1,"
-              "\"ec_bulk_dsm\":0.008,"
-              "\"ec_pore_dsm\":0,"
-              "\"ec_pore_coco_dsm\":65.5,"
-              "\"error_flag\":0,"
-              "\"rssi_dbm\":-79}";
-int code = http.POST(body);
+```json
+{
+  "token": "<INGEST_TOKEN>",
+  "serialNumber": "sensor-001",
+  "battery_v": 4.83,
+  "temperature_c": 21.31,
+  "vwc_pct": 0.0,
+  "vwc_coco_pct": 0.1,
+  "vwc_rock_pct": 0.1,
+  "ec_bulk_dsm": 0.008,
+  "ec_pore_dsm": 0,
+  "ec_pore_coco_dsm": 65.5,
+  "error_flag": 0,
+  "rssi_dbm": -79
+}
 ```
 
-書き込まれる列（A〜M）: `Date / SerialNumber / Date from M5Stack / Battery(V) / Temperature(degC) / VWC(%) / VWC Coconut Peat(%) / VWC Rock Wool(%) / EC bulk(dS/m) / EC pore(dS/m) / EC pore Coco(dS/m) / Error flag / WiFi RSI(dBm)`
+空のタブでは初回の書き込み時に見出し行を自動で作成します。
+書き込まれる列（A〜M）: `Date / SerialNumber / Date from logger / Battery(V) / Temperature(degC) / VWC(%) / VWC Coconut Peat(%) / VWC Rock Wool(%) / EC bulk(dS/m) / EC pore(dS/m) / EC pore Coco(dS/m) / Error flag / WiFi RSI(dBm)`
 
 ---
 
-## A'. 受信用 GAS（Mechatrax Raspberry-Pi）
+## A'. 受信用 GAS（気象データ付きロガー）
 
-Mechatrax データ用スプレッドシート 1 つに対して、この設定を 1 回行います。
+気象データを付加するデータ用スプレッドシート 1 つに対して、この設定を 1 回行います。
 
 ### A'-1. ファイルを配置
 
-0-1 〜 0-2 の手順で **Mechatrax のデータ用スプレッドシート** に紐付け、以下 2 ファイルを貼る:
+0-1 〜 0-2 の手順で **データ用スプレッドシート** に紐付け、以下 2 ファイルを貼る:
 
-- `gas/mechatrax_receiver.gs`
+- `gas/weather_logger_receiver.gs`
 - `gas/amedas_fetcher.gs`
 
 ### A'-2. スクリプトプロパティ
 
 | キー | 値 | 必須 |
 | --- | --- | --- |
-| `INGEST_TOKEN` | RasPi と共有するランダム文字列 | 必須 |
-| `MX_TARGET_SHEET` | 書き込み先シート名。デフォルト `soil_sensor` | 任意 |
+| `INGEST_TOKEN` | 送信側と共有するランダム文字列 | 必須 |
+| `TARGET_SHEET` | 書き込み先シート名。デフォルト `soil_sensor` | 任意 |
 
 ### A'-3. WebApp デプロイ
 
-0-4 の手順でデプロイ → URL を控え、RasPi の POST 先に設定。
+0-4 の手順でデプロイ → URL を控え、送信側の POST 先に設定。
 
 > POST 本文に `latitude` / `longitude` が含まれていれば AMeDAS から最寄り観測点の外気温・降水・日照を自動付与（AC/AD/AE 列）。
 > 取得失敗時はそれらの列だけ空欄で書き込みは継続する。
 
-書き込まれる列（A〜AE）は SPEC §4.2 mechatrax を参照。
+書き込まれる列（A〜AE）は [SPEC §4.2](../SPEC.md#42-既存シートのヘッダー例) を参照。
 
 ---
 
 ## A''. 受信用 GAS（PC シリアルロガー / pc-serial）
 
-PC に直接つないだ土壌センサ（SLT5005〜SLT5009）の測定値を受け取ります。
+PC にシリアル接続した土壌センサの測定値を受け取ります。
 送信側は [soil-sensor-samples-python](https://github.com/murata-sensor/soil-sensor-samples-python) の
 `examples/continuous_log.py --upload-url ...` です。
 
@@ -176,7 +183,8 @@ PC に直接つないだ土壌センサ（SLT5005〜SLT5009）の測定値を受
 
 ```powershell
 $env:SOIL_UPLOAD_TOKEN = "<INGEST_TOKEN>"
-python examples/continuous_log.py --product SLT5009 --port COM3 --address 1,2 `
+$product = Read-Host "接続するセンサーの型番（対応型番は送信スクリプトの --help を参照）"
+python .\examples\continuous_log.py --product $product --port COM3 --address 1,2 `
     --interval 300 --out data.csv `
     --upload-url https://script.google.com/macros/s/XXXXX/exec
 ```
@@ -289,9 +297,13 @@ Registry とすべてのデータソースの閲覧に必要です。
 URL を変更した場合は GitHub Variables の変更と Pages の再ビルドも必要です。
 古い脆弱な API デプロイはアーカイブしてください。保存しただけでは既存 `/exec` に反映されません。
 
-Proxy は表示用列だけを返し、通常タブと `events` のみを許可します。
-FTP では `sensor_raw`・`sensor_9am` も許可します。追加・年度別タブは `sources` に
-任意列 `allowedSheetNames` を追加して、JSON 配列（例: `["sensor_2025"]`）で明示してください。
+列名で判定するダッシュボードを公開する前に、閲覧 API の `read_proxy.gs` と、
+個人向け通知を使う場合は同じプロジェクトの `battery_notifications.gs` を同じリポジトリ版に更新してください。
+`schemaType` 列なしで管理画面から保存する場合は、管理 API の `admin_api.gs` も更新します。
+
+Proxy はヘッダーから認識した測定列だけを返します。許可するタブは主タブと `events`、および
+`sources.allowedSheetNames` に JSON 配列（例: `["sensor_9am","sensor_2025"]`）で明示したタブです。
+旧 `schemaType=remote-ftp` 行の `sensor_raw`・`sensor_9am` は従来どおり候補に含めます。
 他ソースの主タブとして登録されたタブには、そのソースの ACL も適用されます。
 
 **既存の Drive 共有はコード更新だけでは取り消せません。** Registry と実データの直接共有・
@@ -323,7 +335,7 @@ FTP では `sensor_raw`・`sensor_9am` も許可します。追加・年度別�
    ```
 
 4. 閲覧 Proxy の公開版を更新し、スプレッドシート読み取りと FCM 呼び出しを承認します。同じアカウントで時間主導型トリガー `processBatteryNotifications` を 1 つ登録します（例: 15 分おき）。既に個人通知用の同名トリガーがある場合は重複登録せず、再承認後に動作を確認します。
-5. Pages を再ビルドし、閲覧者として M5Stack などのデータソースを選びます。「通知設定」でしきい値を保存し、「この端末にプッシュ通知を送る」で許可します。「テスト通知を送る」で端末に表示されることを確認し、対象機器のしきい値超過・下回りと復旧も確認します。
+5. Pages を再ビルドし、閲覧者として測定値が記録されたデータソースを選びます。「通知設定」でしきい値を保存し、「この端末にプッシュ通知を送る」で許可します。「テスト通知を送る」で端末に表示されることを確認し、対象機器のしきい値超過・下回りと復旧も確認します。
 
 「テスト通知を送る」だけなら、しきい値の保存や時間トリガーは不要です。端末登録後すぐに試せます。
 

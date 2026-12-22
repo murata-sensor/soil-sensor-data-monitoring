@@ -1,4 +1,4 @@
-"""Mechatrax Raspberry-Pi data-source adapter (SPEC §4.2, mechatrax).
+"""Offline adapter for measurements with weather data (SPEC §4.2).
 
 Notes:
 - Sensitive columns (`座標(latitude,longitude)`, `MCC`, `MNC`, `area code`,
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from .normalized import NormalizedRow, to_float
 
-KEY = "mechatrax"
+KEY = "weather-logger"
 
 HEADER_MAP = {
     "Date": "ts",

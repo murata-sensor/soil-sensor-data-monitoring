@@ -62,27 +62,6 @@ function _batteryTimestamp(value, tz) {
   return Utilities.parseDate(local[1] + ' ' + time, tz, 'yyyy-MM-dd HH:mm:ss.SSS').getTime();
 }
 
-function _batteryColumns(schema, headers) {
-  const col = (...names) => names.map((name) => headers.indexOf(name)).find((index) => index >= 0) ?? -1;
-  const serial = { date: col('Date'), device: col('SerialNumber') };
-  switch (schema) {
-    case 'm5stack':
-    case 'pc-serial':
-      return { ...serial, battery: col('Battery(V)'), unit: 'V', divisor: 1, suggestedThreshold: null };
-    case 'mechatrax': {
-      const percent = col('Battery\u6b8b\u91cf(%)', 'Battery_percentage(%)');
-      return percent >= 0 || !headers.length
-        ? { ...serial, battery: percent, unit: '%', divisor: 1, suggestedThreshold: 20 }
-        : { ...serial, battery: col('Battery_voltage(mV)'), unit: 'V', divisor: 1000, suggestedThreshold: null };
-    }
-    case 'remote-ftp':
-      return { date: col('date'), device: col('addr'), battery: col('battery2', 'battery2[V]'),
-        unit: 'V', divisor: 1, suggestedThreshold: 2.5 };
-    default:
-      throw new Error('Unsupported battery schema');
-  }
-}
-
 function _batteryValue(cell, columns) {
   const raw = typeof cell === 'number' || (typeof cell === 'string' && cell.trim()) ? Number(cell) : NaN;
   const value = raw / columns.divisor;
@@ -96,48 +75,40 @@ function _batteryReadings(src) {
   const headerRow = Number(src.headerRow || 1);
   if (!Number.isSafeInteger(headerRow) || headerRow < 1) throw new Error('Invalid battery source header row');
   const last = sheet.getLastRow();
-  const headers = last < headerRow ? [] : sheet.getRange(headerRow, 1, 1, sheet.getLastColumn())
-    .getValues()[0].map(_proxyHeaderName);
-  const battery = _batteryColumns(src.schemaType, headers);
-  const ftp = src.schemaType === 'remote-ftp';
+  const headers = last < headerRow ? [] : sheet.getRange(headerRow, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const columns = _proxyMeasurementColumns(headers);
+  // A fallback gateway voltage can be plotted but must not trigger sensor battery warnings.
+  const voltage = columns.battery_v && !/^battery1(?:\[V\])?$/.test(columns.battery_v.name) ? columns.battery_v : undefined;
+  const battery = columns.battery_pct ?? voltage;
+  const reading = (column, unit, suggestedThreshold = null, allowNegative = false) => ({
+    index: column?.index ?? -1, divisor: column?.divisor ?? 1, unit, suggestedThreshold, allowNegative,
+    devices: new Map(), available: column !== undefined,
+  });
   const metrics = {
-    battery: { index: battery.battery, unit: battery.unit, divisor: battery.divisor,
-      suggestedThreshold: battery.suggestedThreshold },
-    vwc: { names: ftp ? ['vwc', 'vwc[%]'] : ['VWC(%)'], unit: '%', divisor: 1 },
-    ec: { names: ftp ? ['bulk_ec', 'bulk_ec[dS/m]'] : ['EC bulk(dS/m)'], unit: 'dS/m', divisor: 1 },
-    'vwc-coco': { names: ftp ? ['vwc_coco', 'vwc_coco[%]'] : ['VWC Coconut Peat(%)', 'VWC_coco(%)'],
-      unit: '%', divisor: 1 },
-    'vwc-rock': { names: ftp ? ['vwc_rock', 'vwc_rock[%]'] : ['VWC Rock Wool(%)', 'VWC_rock(%)'],
-      unit: '%', divisor: 1 },
-    'ec-pore': { names: ftp ? ['pore_ec', 'pore_ec[dS/m]'] : ['EC pore(dS/m)', 'EC_pore(dS/m)'],
-      unit: 'dS/m', divisor: 1 },
-    'ec-pore-coco': { names: ftp ? ['pore_ec_coco', 'pore_ec_coco[dS/m]'] : ['EC pore Coco(dS/m)', 'EC_porecoco(dS/m)'],
-      unit: 'dS/m', divisor: 1 },
-    temperature: { names: ftp ? ['soil_temp', 'soil_temp[℃]'] : ['Temperature(degC)'],
-      unit: '°C', divisor: 1, allowNegative: true },
+    battery: reading(battery, columns.battery_pct ? '%' : 'V',
+      columns.battery_pct ? 20 : /^battery2(?:\[V\])?$/.test(voltage?.name ?? '') ? 2.5 : null),
+    vwc: reading(columns.vwc_pct, '%'),
+    ec: reading(columns.ec_bulk_dsm, 'dS/m'),
+    'vwc-coco': reading(columns.vwc_coco_pct, '%'),
+    'vwc-rock': reading(columns.vwc_rock_pct, '%'),
+    'ec-pore': reading(columns.ec_pore_dsm, 'dS/m'),
+    'ec-pore-coco': reading(columns.ec_pore_coco_dsm, 'dS/m'),
+    temperature: reading(columns.temperature_c, '°C', null, true),
   };
-  for (const [metric, columns] of Object.entries(metrics)) {
-    if (metric === 'battery') continue;
-    columns.index = headers.findIndex((name) => columns.names.includes(name));
-    columns.suggestedThreshold = null;
-  }
-  for (const [metric, columns] of Object.entries(metrics)) {
-    columns.devices = new Map();
-    columns.available = columns.index >= 0 || (metric === 'battery' && !headers.length);
-  }
-  if (headers.length) {
-    const active = Object.values(metrics).filter((columns) => columns.available);
-    const indices = [battery.date, battery.device, ...active.map((columns) => columns.index)];
+  const active = Object.values(metrics).filter((metric) => metric.available);
+  if (active.length) {
+    const { ts, deviceId: device } = columns;
+    if (!ts || !device) throw new Error('Notification timestamp or device column not found');
+    const indices = [ts.index, device.index, ...active.map((metric) => metric.index)];
     const first = Math.min(...indices);
-    if (first < 0) throw new Error('Notification timestamp or device column not found');
     const tz = String(src.tz || 'Asia/Tokyo').trim();
     const rows = last === headerRow ? [] : sheet
       .getRange(headerRow + 1, first + 1, last - headerRow, Math.max(...indices) - first + 1).getValues();
     const latest = new Map();
     for (const row of rows) {
-      const deviceId = String(row[battery.device - first] ?? '').trim();
+      const deviceId = String(row[device.index - first] ?? '').trim();
       if (!deviceId) continue;
-      const time = _batteryTimestamp(row[battery.date - first], tz);
+      const time = _batteryTimestamp(row[ts.index - first], tz);
       if (!Number.isFinite(time) || time < (latest.get(deviceId)?.time ?? -Infinity)) continue;
       latest.set(deviceId, { time, row });
     }

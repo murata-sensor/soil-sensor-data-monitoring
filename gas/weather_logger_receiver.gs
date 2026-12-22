@@ -1,5 +1,5 @@
 /**
- * Mechatrax Raspberry-Pi -> GAS WebApp receiver (SPEC §4.2 mechatrax).
+ * GAS WebApp receiver for logger measurements with weather enrichment (SPEC §4.2).
  *
  * Writes a 31-column row matching the existing layout (A-AE). The last
  * three columns (AC/AD/AE) are filled by `amedas_fetcher.gs` using GPS
@@ -22,7 +22,7 @@
  *   }
  */
 
-const MX_HEADER = [
+const WEATHER_LOGGER_HEADER = [
   'Date', 'MCC', 'MNC', 'area code', 'cell id',
   '座標(latitude,longitude)', 'loc_accuracy',
   'locTemp', 'locTemp_id', 'locPrec', 'locPrec_id', 'locSun', 'locSun_id',
@@ -41,12 +41,16 @@ function doPost(e) {
     const props = PropertiesService.getScriptProperties();
     const expected = props.getProperty('INGEST_TOKEN');
     if (!expected || body.token !== expected) {
-      return _mxJson({ ok: false, error: 'unauthorized' });
+      return _weatherJson({ ok: false, error: 'unauthorized' });
     }
-    if (!body.serialNumber) return _mxJson({ ok: false, error: 'missing field: serialNumber' });
+    if (!body.serialNumber) return _weatherJson({ ok: false, error: 'missing field: serialNumber' });
 
     const tsRaw = body.ts ? new Date(body.ts) : new Date();
-    if (isNaN(tsRaw.getTime())) return _mxJson({ ok: false, error: 'invalid ts' });
+    if (isNaN(tsRaw.getTime())) return _weatherJson({ ok: false, error: 'invalid ts' });
+    const target = props.getProperty('TARGET_SHEET');
+    if (!target && props.getKeys().some((key) => key.endsWith('_TARGET_SHEET') && props.getProperty(key))) {
+      return _weatherJson({ ok: false, error: 'target_sheet_migration_required' });
+    }
     const date = Utilities.formatDate(tsRaw, 'Asia/Tokyo', 'yyyy-MM-dd HH:mm:ss');
     const deviceTs = body.deviceTs
       ? String(body.deviceTs)
@@ -83,16 +87,16 @@ function doPost(e) {
       airTemp, precip, sunshine,
     ];
 
-    const sheetName = props.getProperty('MX_TARGET_SHEET') || 'soil_sensor';
+    const sheetName = target || 'soil_sensor';
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(10000)) return _mxJson({ ok: false, error: 'busy' });
+    if (!lock.tryLock(10000)) return _weatherJson({ ok: false, error: 'busy' });
     try {
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       const sh = ss.getSheetByName(sheetName) || ss.insertSheet(sheetName);
-      if (sh.getLastRow() === 0) sh.appendRow(MX_HEADER);
-      sh.appendRow(row.map(_mxLiteralCell));
+      if (sh.getLastRow() === 0) sh.appendRow(WEATHER_LOGGER_HEADER);
+      sh.appendRow(row.map(_weatherLiteralCell));
       _extendFilter(sh);
-      return _mxJson({ ok: true });
+      return _weatherJson({ ok: true });
     } finally {
       try {
         SpreadsheetApp.flush();
@@ -101,7 +105,7 @@ function doPost(e) {
       }
     }
   } catch {
-    return _mxJson({ ok: false, error: 'request_failed' });
+    return _weatherJson({ ok: false, error: 'request_failed' });
   }
 }
 
@@ -121,7 +125,7 @@ function _extendFilter(sh) {
   fullRange.createFilter();
 }
 
-function _mxLiteralCell(value) {
+function _weatherLiteralCell(value) {
   return typeof value === 'string' && /^\s*[=+@-]/.test(value) ? "'" + value : value;
 }
 
@@ -132,7 +136,7 @@ function _num(v) {
 }
 function _str(v) { return (v === undefined || v === null) ? '' : String(v); }
 
-function _mxJson(obj) {
+function _weatherJson(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);

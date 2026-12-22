@@ -3,24 +3,24 @@
 from __future__ import annotations
 
 from scripts.adapters import to_normalized
-from scripts.adapters.m5stack import HEADER_MAP as M5_HEADERS
-from scripts.adapters.mechatrax import HEADER_MAP as MX_HEADERS
+from scripts.adapters.weather_logger import HEADER_MAP as WEATHER_HEADERS
+from scripts.adapters.wireless_logger import HEADER_MAP as WIRELESS_HEADERS
 
 
-M5_HEADER_ROW = [
-    "Date", "SerialNumber", "Date from M5Stack", "Battery(V)",
+WIRELESS_HEADER_ROW = [
+    "Date", "SerialNumber", "Date from logger", "Battery(V)",
     "Temperature(degC)", "VWC(%)", "VWC Coconut Peat(%)", "VWC Rock Wool(%)",
     "EC bulk(dS/m)", "EC pore(dS/m)", "EC pore Coco(dS/m)",
     "Error flag", "WiFi RSI(dBm)",
 ]
-M5_DATA_ROW = [
+WIRELESS_DATA_ROW = [
     "2026-01-08 10:08:27", "24026902", "2026-01-08 10:08",
     "4.831999779", "21.3125", "0", "0.100000001", "0.100000001",
     "0.008", "0", "65.53500366", "0", "-79",
 ]
 
 
-MX_HEADER_ROW = [
+WEATHER_HEADER_ROW = [
     "Date", "MCC", "MNC", "area code", "cell id",
     "座標(latitude,longitude)", "loc_accuracy",
     "locTemp", "locTemp_id", "locPrec", "locPrec_id", "locSun", "locSun_id",
@@ -32,7 +32,7 @@ MX_HEADER_ROW = [
     "EC bulk(dS/m)", "EC_pore(dS/m)", "EC_porecoco(dS/m)",
     "外気温", "1hの降水量", "1hの日照時間",
 ]
-MX_DATA_ROW = [
+WEATHER_DATA_ROW = [
     "2026-07-18 17:00:43", "440", "10", "25213", "128176148",
     "REDACTED", "4114",
     "66421", "REDACTED", "66421", "REDACTED", "66421", "REDACTED",
@@ -46,8 +46,8 @@ MX_DATA_ROW = [
 ]
 
 
-def test_m5stack_headers_and_basic_mapping():
-    rows = to_normalized("m5stack", [M5_HEADER_ROW, M5_DATA_ROW])
+def test_wireless_logger_headers_and_basic_mapping():
+    rows = to_normalized("wireless-logger", [WIRELESS_HEADER_ROW, WIRELESS_DATA_ROW])
     assert len(rows) == 1
     r = rows[0]
     assert r.device_id == "24026902"
@@ -59,14 +59,14 @@ def test_m5stack_headers_and_basic_mapping():
     assert r.rssi_dbm == -79.0
     assert r.error_flag == 0.0
     # Headers we deliberately drop are not in HEADER_MAP
-    assert "Date from M5Stack" not in M5_HEADERS
+    assert "Date from logger" not in WIRELESS_HEADERS
 
 
-def test_m5stack_skips_blank_rows_and_handles_missing_cells():
-    short_row = M5_DATA_ROW[:5]
+def test_wireless_logger_skips_blank_rows_and_handles_missing_cells():
+    short_row = WIRELESS_DATA_ROW[:5]
     rows = to_normalized(
-        "m5stack",
-        [M5_HEADER_ROW, [], M5_DATA_ROW, short_row],
+        "wireless-logger",
+        [WIRELESS_HEADER_ROW, [], WIRELESS_DATA_ROW, short_row],
     )
     assert len(rows) == 2
     # Short row has only timestamp + serial + 3 floats; remaining fields stay None
@@ -74,8 +74,8 @@ def test_m5stack_skips_blank_rows_and_handles_missing_cells():
     assert rows[1].rssi_dbm is None
 
 
-def test_mechatrax_normalization_and_pii_drop():
-    rows = to_normalized("mechatrax", [MX_HEADER_ROW, MX_DATA_ROW])
+def test_weather_logger_normalization_and_pii_drop():
+    rows = to_normalized("weather-logger", [WEATHER_HEADER_ROW, WEATHER_DATA_ROW])
     assert len(rows) == 1
     r = rows[0]
     assert r.device_id == "25037029"
@@ -98,7 +98,7 @@ def test_mechatrax_normalization_and_pii_drop():
         "座標(latitude,longitude)", "loc_accuracy",
         "locTemp_id", "locPrec_id", "locSun_id",
     }
-    assert not (forbidden & set(MX_HEADERS.keys()))
+    assert not (forbidden & set(WEATHER_HEADERS.keys()))
 
 
 def test_remote_ftp_adapter_reads_published_columns():

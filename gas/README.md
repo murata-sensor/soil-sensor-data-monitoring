@@ -6,12 +6,15 @@ GAS プロジェクトは用途ごとに分けて使う：
 
 | ファイル | 用途 |
 | --- | --- |
-| `m5stack_receiver.gs` | M5Stack の POST を受けて A〜M 列に append |
-| `mechatrax_receiver.gs` | Mechatrax RasPi の POST を受けて A〜AE 列に append |
-| `amedas_fetcher.gs` | mechatrax_receiver から呼ばれる AMeDAS 解決ヘルパ |
+| `wireless_logger_receiver.gs` | 無線ロガーの POST を受けて A〜M 列に追記 |
+| `weather_logger_receiver.gs` | ロガーの POST を受け、気象データを付加して A〜AE 列に追記 |
+| `pc_serial_receiver.gs` | PC シリアルロガーの POST を受けて A〜J 列に追記 |
+| `amedas_fetcher.gs` | `weather_logger_receiver.gs` から呼ばれる AMeDAS 取得ヘルパ |
 | `weather_fetcher.gs` | Open-Meteo から日次気象を1サイト分取る場合のみ任意で使用 |
 
-Script Properties: `INGEST_TOKEN`（必須）、`M5_TARGET_SHEET` / `MX_TARGET_SHEET`（任意）。
+Script Properties: `INGEST_TOKEN`（必須）、`TARGET_SHEET`（任意、無線・気象データ付きロガー）、
+`PC_SERIAL_TARGET_SHEET`（任意、PC シリアルロガー）。
+既存デプロイを更新する場合は[保存先の移行手順](../docs/04_gas_setup.md#既存の受信デプロイを更新する場合)を先に確認する。
 
 ## (B) Registry 用（Registry スプレッドシートにバインド）
 
@@ -76,11 +79,11 @@ Script Properties: 両 API に `FIREBASE_PROJECT_ID`・`FIREBASE_API_KEY`（必�
 2. 管理・閲覧 API を分離し、必要な Script Properties を登録する。
 3. 管理・閲覧 API と利用中の各受信 API を更新し、新しいバージョンを WebApp に反映する。
 4. `VITE_GAS_PROXY_URL` を設定し、フロントを再ビルドする。URL を変えた場合は対応する変数も更新する。
-5. 追加タブが必要なら `sources.allowedSheetNames` に JSON 配列で登録する。FTP の通常タブと `events` は追加設定不要。
+5. 追加タブが必要なら `sources.allowedSheetNames` に JSON 配列で登録する。`events` と旧 `schemaType=remote-ftp` 行の標準タブは追加設定不要。
 6. 一般閲覧者への Registry・生データの Drive 共有を解除し、不要な旧 WebApp デプロイをアーカイブする。
 7. 閲覧者・管理者・無効ユーザーで表示と拒否を確認する。
 
-管理 API と管理画面は対応する新しい版をセットで更新する。
+管理 API と管理画面は対応する新しい版をセットで更新する。列名で読み取るダッシュボードの公開前に閲覧 API を更新し、個人向け通知を使う場合は `battery_notifications.gs` も同じ版に更新する。
 古い管理画面からの保存は拒否されるため、更新後は管理画面を開き直す。
 Google 側の設定変更・再デプロイ・共有解除は、リポジトリ内のコードを更新しただけでは実行されない。
 
@@ -94,16 +97,16 @@ Google 側の設定変更・再デプロイ・共有解除は、リポジトリ�
 形式が合っていても、それだけではログインを認めず、Google 側の検証と対象アプリ・有効期限・メール確認を引き続き必要とする。
 この対策は不要な照会を減らすもので、GAS の起動自体や正しい形式の大量アクセスを止める回数制限ではない。利用量の監視は引き続き必要となる。
 
-M5Stack・Mechatrax・PC シリアルの各受信 API は、保存先の作成・見出し行や追記位置の確認・書き込み・フィルター更新を同じロック内で実行する。
+各受信 API は、保存先の作成・見出し行や追記位置の確認・書き込み・フィルター更新を同じロック内で実行する。
 最大10秒待ってもロックを取得できない場合は、表を変更せず `{"ok":false,"error":"busy"}` を返す。
 この場合、送信側で測定値を保持して再送する必要がある。受信 API 自体は再送機能を追加しない。
 `request_failed` は保存後の失敗でも返るため、再送前に保存行を確認する。
 ロックは同じ GAS プロジェクト内の受信処理を保護するもので、別プロジェクトや Google の表の直接編集までは制御しない。
-Mechatrax の天気情報取得はロックの外で行い、取得失敗時も気象列を空欄にして測定値を保存する。
+天気情報の取得はロックの外で行い、取得失敗時も気象列を空欄にして測定値を保存する。
 
 ### API と認証の動作
 
-- M5Stack・Mechatrax・PC シリアルの受信 API は、予期しない失敗や不正な JSON に対して `{"ok":false,"error":"request_failed"}` を返し、内部の設定情報や送信内容を含む例外文を返信しない。
+- 各受信 API は、予期しない失敗や不正な JSON に対して `{"ok":false,"error":"request_failed"}` を返し、内部の設定情報や送信内容を含む例外文を返信しない。
 - 閲覧時は、見せてよいデータだけをサーバーから返す。未許可のタブや位置情報などは返さない。
 - ログインの証明は API 通信前に有効性を確認する。Firebase では SDK が更新し、一時的な通信失敗だけで保存セッションを削除しない。
   失効など再ログインが必要な場合は画面で案内する。

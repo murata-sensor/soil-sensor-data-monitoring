@@ -9,6 +9,7 @@ import { useApp } from "../store";
 import { DEFAULT_THEME, type SourceRow, type ThemePanel } from "../types";
 import type { ChartPanelConfig, LayoutConfig } from "../layoutConfig";
 import type { NormalizedRow } from "../adapters";
+import { NUMERIC_FIELDS } from "../adapters/normalized";
 
 interface ChartProps {
   data: { datasets: { label: string; borderColor: string; backgroundColor: string }[] };
@@ -39,7 +40,7 @@ function CustomLayoutDashboard(props: ComponentProps<typeof CustomLayoutDashboar
 
 const reservedIds = ["toString", "constructor", "__proto__"];
 const source: SourceRow = {
-  sourceId: "synthetic-source", displayName: "Synthetic measurements", schemaType: "pc-serial",
+  sourceId: "synthetic-source", displayName: "Synthetic measurements",
   spreadsheetId: "synthetic-book", sheetName: "measurements", headerRow: 1,
   siteId: "synthetic-site", tz: "Asia/Tokyo", accessMode: "proxy", enabled: true,
 };
@@ -69,7 +70,10 @@ async function dashboard(
     acl: [{ email, sourceId: source.sourceId, permission: "read" }],
     theme: { ...DEFAULT_THEME, panels }, layouts: [],
   });
-  vi.spyOn(api, "loadDataSource").mockResolvedValue({ source, rows });
+  vi.spyOn(api, "loadDataSource").mockResolvedValue({
+    source, rows, sheetName: source.sheetName, sheetNames: [source.sheetName],
+    fields: ["ts", "deviceId", ...NUMERIC_FIELDS.filter((field) => rows.some((row) => field in row))],
+  });
   vi.spyOn(api, "loadSourceEvents").mockResolvedValue({ events: [], replacements: [] });
   useApp.getState().setUser({ email, idToken: "synthetic-token" });
   const view = render(<Dashboard />);
@@ -105,14 +109,15 @@ describe("dashboard dictionaries with identifiers matching inherited object keys
     expect(chart.mock.calls.at(-1)?.[0].data.datasets).toHaveLength(1);
   });
 
-  it("explains missing metrics in normal charts while rendering available data", async () => {
+  it("omits charts for absent columns while rendering available data", async () => {
     const view = await dashboard({ showAirTemperature: true }, [
       basePanel,
       { ...basePanel, id: "battery", title: "Battery", metric: "battery_v" },
       { ...basePanel, id: "weather", title: "Weather", metric: "air_temp_c" },
       { ...basePanel, id: "multiple", title: "Multiple", metrics: ["battery_v", "temperature_c"] },
     ]);
-    expect(view.getAllByText("このグラフのデータがありません")).toHaveLength(3);
+    expect(view.queryByText("このグラフのデータがありません")).not.toBeInTheDocument();
+    expect(view.queryByRole("heading", { name: /Battery|Weather|Multiple/ })).not.toBeInTheDocument();
     expect(chart.mock.calls.at(-1)?.[0].data.datasets).toEqual([
       expect.objectContaining({ label: "synthetic-device" }),
     ]);

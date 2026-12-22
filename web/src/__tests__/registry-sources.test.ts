@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isSchemaType } from "../adapters";
 
 vi.mock("../auth/google", () => ({
   getValidIdToken: vi.fn(async (token: string) => token),
 }));
 
-const header = ["sourceId", "displayName", "schemaType", "spreadsheetId", "sheetName", "headerRow", "accessMode", "enabled", "tz"];
-const valid = ["synthetic-source", "Synthetic measurements", "pc-serial", "synthetic-book", "measurements", "2", "proxy", "TRUE", "Asia/Tokyo"];
+const header = ["sourceId", "displayName", "spreadsheetId", "sheetName", "headerRow", "accessMode", "enabled", "tz"];
+const valid = ["synthetic-source", "Synthetic measurements", "synthetic-book", "measurements", "2", "proxy", "TRUE", "Asia/Tokyo"];
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -15,10 +14,10 @@ afterEach(() => {
   vi.resetModules();
 });
 
-async function load(rows: string[][]) {
+async function load(rows: string[][], columns = header) {
   vi.stubEnv("VITE_GAS_PROXY_URL", "https://example.test/proxy");
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-    ok: true, json: async () => ({ ok: true, sources: [header, ...rows] }),
+    ok: true, json: async () => ({ ok: true, sources: [columns, ...rows] }),
   }));
   const api = await import("../api/sheets");
   return (await api.loadAllRegistry("synthetic-token")).sources;
@@ -31,9 +30,11 @@ function withField(field: string, value: string) {
 }
 
 describe("Registry data-source validation", () => {
-  it.each(["toString", "constructor", "__proto__", "unknown"])("rejects unsupported schema %s before choosing an adapter", async (schema) => {
-    expect(isSchemaType(schema)).toBe(false);
-    expect(await load([withField("schemaType", schema)])).toEqual([]);
+  it("reads sources without a schema column and ignores old labels", async () => {
+    const sources = await load([valid]);
+    expect(sources).toHaveLength(1);
+    expect(await load([valid, [...valid, "legacy-unknown"]], [...header, "schemaType"]))
+      .toEqual([sources[0], sources[0]]);
   });
 
   it.each(["prox_y", "direct-ish"])("does not treat unknown access mode %s as direct Sheets access", async (mode) => {
@@ -57,7 +58,7 @@ describe("Registry data-source validation", () => {
     for (const field of ["headerRow", "accessMode", "tz"]) legacy[header.indexOf(field)] = "";
     const sources = await load([valid, legacy]);
     expect(sources).toHaveLength(2);
-    expect(sources[0]).toMatchObject({ sourceId: "synthetic-source", schemaType: "pc-serial", headerRow: 2,
+    expect(sources[0]).toMatchObject({ sourceId: "synthetic-source", headerRow: 2,
       accessMode: "proxy", tz: "Asia/Tokyo" });
     expect(sources[1]).toMatchObject({ headerRow: 1, accessMode: "direct", tz: "Asia/Tokyo" });
   });

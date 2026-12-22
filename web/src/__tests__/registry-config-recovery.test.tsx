@@ -46,8 +46,8 @@ async function dashboard(theme: unknown, layouts: unknown[] = []) {
       return { ok: true, json: async () => ({
         ok: true,
         sources: [
-          ["sourceId", "displayName", "schemaType", "spreadsheetId", "sheetName", "headerRow", "accessMode", "enabled"],
-          [sourceId, "Synthetic measurements", "pc-serial", "synthetic-book", "measurements", "1", "proxy", "TRUE"],
+          ["sourceId", "displayName", "spreadsheetId", "sheetName", "headerRow", "accessMode", "enabled"],
+          [sourceId, "Synthetic measurements", "synthetic-book", "measurements", "1", "proxy", "TRUE"],
         ],
         users: [["email", "role", "enabled"], [email, "viewer", "TRUE"]],
         acl: [["email", "sourceId", "permission"], [email, sourceId, "read"]],
@@ -56,12 +56,10 @@ async function dashboard(theme: unknown, layouts: unknown[] = []) {
       }) };
     }
     expect(request.sourceId).toBe(sourceId);
-    return { ok: true, json: async () => ({
-      ok: true,
-      values: request.sheetName === "events"
-        ? [["date", "label"]]
-        : [["Date", "SerialNumber", "VWC(%)"], ["2026-01-01T00:00:00Z", "synthetic-device", "25"]],
-    }) };
+    if (request.sheetName === "events") return Response.json({ ok: true, values: [["date", "label"]] });
+    expect(request.action).toBe("measurements");
+    return Response.json({ ok: true, sheetName: "measurements", sheetNames: ["measurements"],
+      values: [["ts", "deviceId", "vwc_pct"], ["2026-01-01T00:00:00Z", "synthetic-device", "25"]] });
   });
   vi.stubGlobal("fetch", fetchMock);
   // React reports errors caught by the boundary to console.error as well.

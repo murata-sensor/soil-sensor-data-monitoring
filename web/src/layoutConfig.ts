@@ -171,7 +171,7 @@ export function resolveDeviceFilter(
 }
 
 /**
- * Generate a Kashimadai-style layout for the given device list.
+ * Generate a layout for the given device list with one column per device.
  * Creates a column per device with gauge + charts.
  */
 export function generateDeviceColumnLayout(
@@ -182,11 +182,12 @@ export function generateDeviceColumnLayout(
     sensorLabels?: Record<string, string>;
     sensorColors?: Record<string, string>;
     metrics?: { metric: Metric; title: string; yMin?: number; yMax?: number }[];
+    availableMetrics?: ReadonlySet<Metric>;
     batteryRanges?: [number, number, number, number];
   },
 ): LayoutConfig {
   const title = options?.title ?? sourceId;
-  const metrics = options?.metrics ?? [
+  const metrics: { metric: Metric; title: string; yMin?: number; yMax?: number }[] = options?.metrics ?? [
     { metric: "battery_v", title: "Battery voltage[V]", yMin: 3.0, yMax: 3.6 },
     { metric: "temperature_c", title: "Temperature[℃]", yMin: 10, yMax: 45 },
     { metric: "ec_bulk_dsm", title: "BulkEC[dS/m]" },
@@ -195,6 +196,17 @@ export function generateDeviceColumnLayout(
     { metric: "precip_1h_mm", title: "Precipitation[mm]" },
     { metric: "sunshine_1h_h", title: "Sunshine[h]" },
   ];
+  const available = options?.availableMetrics;
+  const measurementCharts = available ? [
+    ...metrics,
+    { metric: "vwc_coco_pct" as const, title: "VWC ココピート (%)" },
+    { metric: "vwc_rock_pct" as const, title: "VWC ロックウール (%)" },
+    { metric: "ec_pore_dsm" as const, title: "Pore EC (dS/m)" },
+    { metric: "ec_pore_coco_dsm" as const, title: "Pore EC ココピート (dS/m)" },
+    { metric: "battery_pct" as const, title: "バッテリー残量 (%)" },
+    { metric: "rssi_dbm" as const, title: "WiFi RSSI (dBm)" },
+    { metric: "error_flag" as const, title: "Error flag" },
+  ].filter((metric) => available.has(metric.metric)) : metrics;
   const sensorLabels = options?.sensorLabels ?? { "1": "1", "2": "2", "3": "3" };
   const sensorColors = options?.sensorColors ?? { "1": "#0000ff", "2": "#00cc00", "3": "#cccc00" };
   const batteryRanges = options?.batteryRanges ?? [2.0, 2.5, 3.0, 3.6];
@@ -229,35 +241,32 @@ export function generateDeviceColumnLayout(
     });
     y += 1;
 
-    // Battery gauge
-    panels.push({
-      type: "gauge",
-      id: `gauge-${col}`,
-      title: "Battery voltage[V]",
-      deviceRef: col,
-      metric: "battery_v",
-      position: { x, y, w: colW, h: 2 },
-    });
-    y += 2;
-
-    // Battery voltage line chart (small)
-    panels.push({
-      type: "chart",
-      id: `battery_v-${col}`,
-      title: "Battery voltage[V]",
-      metric: "battery_v",
-      deviceRef: col,
-      groupBy: "deviceId",
-      groupColors: { battery: "#00cc00" },
-      yMin: 3.0,
-      yMax: 3.6,
-      showEvents: false,
-      position: { x, y, w: colW, h: 2 },
-    });
-    y += 2;
+    if (!available || available.has("battery_v")) {
+      panels.push({
+        type: "gauge",
+        id: `gauge-${col}`,
+        title: "Battery voltage[V]",
+        deviceRef: col,
+        metric: "battery_v",
+        position: { x, y, w: colW, h: 2 },
+      }, {
+        type: "chart",
+        id: `battery_v-${col}`,
+        title: "Battery voltage[V]",
+        metric: "battery_v",
+        deviceRef: col,
+        groupBy: "deviceId",
+        groupColors: { battery: "#00cc00" },
+        yMin: 3.0,
+        yMax: 3.6,
+        showEvents: false,
+        position: { x, y: y + 2, w: colW, h: 2 },
+      });
+      y += 4;
+    }
 
     // Metric charts (skip battery_v since we have gauge + line above)
-    for (const m of metrics) {
+    for (const m of measurementCharts) {
       if (m.metric === "battery_v") continue;
       panels.push({
         type: "chart",

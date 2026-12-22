@@ -36,6 +36,7 @@ function _proxyRegistrySpreadsheet() {
 
 function _proxyAllowedSheets(src) {
   const names = [String(src.sheetName || '').trim(), 'events'];
+  // Keep the tabs granted to existing archives until they are explicitly listed.
   if (src.schemaType === 'remote-ftp') names.push('sensor_raw', 'sensor_9am');
   if (src.allowedSheetNames) {
     const extra = JSON.parse(src.allowedSheetNames);
@@ -51,36 +52,49 @@ function _proxyHeaderName(value) {
   return String(value).trim().replace(/\uFF08/g, '(').replace(/\uFF09/g, ')');
 }
 
-function _proxyDisplayValues(values, schemaType, isEvents) {
-  if (!values.length) return [];
-  const common = ['Date', 'SerialNumber', 'Battery(V)', 'Temperature(degC)', 'VWC(%)',
-    'VWC Coconut Peat(%)', 'VWC Rock Wool(%)', 'EC bulk(dS/m)', 'EC pore(dS/m)', 'EC pore Coco(dS/m)'];
-  const columns = {
-    'm5stack': common.concat(['Error flag', 'WiFi RSI(dBm)']),
-    'pc-serial': common,
-    'mechatrax': ['Date', 'SerialNumber', 'Battery\u6b8b\u91cf(%)', 'Battery_percentage(%)',
-      'Battery_voltage(mV)', 'Temperature(degC)', 'VWC(%)', 'VWC_coco(%)', 'VWC_rock(%)',
-      'EC bulk(dS/m)', 'EC_pore(dS/m)', 'EC_porecoco(dS/m)',
-      '\u5916\u6c17\u6e29', '1h\u306e\u964d\u6c34\u91cf', '1h\u306e\u65e5\u7167\u6642\u9593',
-      'locTemp', 'locPrec', 'locSun'],
-    'remote-ftp': ['date', 'addr', 'number', 'battery1', 'battery1[V]', 'battery2', 'battery2[V]',
-      'bulk_ec', 'bulk_ec[dS/m]', 'vwc', 'vwc[%]', 'vwc_coco', 'vwc_coco[%]',
-      'vwc_rock', 'vwc_rock[%]', 'pore_ec', 'pore_ec[dS/m]', 'pore_ec_coco',
-      'pore_ec_coco[dS/m]', 'soil_temp', 'soil_temp[\u2103]',
-      'air_temp', 'air_tmp', 'air_tmp[\u2103]', 'air_temp[\u2103]',
-      'precip_1h', 'precip_1h[mm]', 'sunshine_1h', 'sunshine_1h[h]'],
-  };
-  const allowed = new Set(isEvents
-    ? ['date', 'label', 'color', 'deviceId', 'enabled', 'oldDeviceId', 'newDeviceId']
-    : columns[schemaType] || []);
-  const indexes = [];
-  values[0].forEach((header, index) => {
-    if (allowed.has(_proxyHeaderName(header))) indexes.push(index);
-  });
-  return indexes.length ? values.map((row) => indexes.map((index) => {
-    const cell = row[index];
-    return cell === null || cell === undefined ? '' : String(cell);
-  })) : [];
+const PROXY_MEASUREMENT_HEADERS = {
+  ts: ['Date', 'date'],
+  deviceId: ['SerialNumber', 'addr'],
+  sensorNumber: ['number'],
+  temperature_c: ['Temperature(degC)', 'soil_temp[\u2103]', 'soil_temp'],
+  vwc_pct: ['VWC(%)', 'vwc[%]', 'vwc'],
+  vwc_coco_pct: ['VWC Coconut Peat(%)', 'VWC coco(%)', 'VWC_coco(%)', 'vwc_coco[%]', 'vwc_coco'],
+  vwc_rock_pct: ['VWC Rock Wool(%)', 'VWC rock(%)', 'VWC_rock(%)', 'vwc_rock[%]', 'vwc_rock'],
+  ec_bulk_dsm: ['EC bulk(dS/m)', 'bulk_ec[dS/m]', 'bulk_ec'],
+  ec_pore_dsm: ['EC pore(dS/m)', 'EC_pore(dS/m)', 'pore_ec[dS/m]', 'pore_ec'],
+  ec_pore_coco_dsm: ['EC pore Coco(dS/m)', 'EC pore coco(dS/m)', 'EC_porecoco(dS/m)',
+    'pore_ec_coco[dS/m]', 'pore_ec_coco'],
+  battery_v: ['Battery(V)', 'Battery_voltage(mV)', 'battery2[V]', 'battery2', 'battery1[V]', 'battery1'],
+  battery_pct: ['Battery\u6b8b\u91cf(%)', 'Battery_percentage(%)'],
+  error_flag: ['Error flag', 'Error'],
+  rssi_dbm: ['WiFi RSSI(dBm)', 'WiFi RSI(dBm)'],
+  air_temp_c: ['\u5916\u6c17\u6e29', 'air_temp[\u2103]', 'air_tmp[\u2103]', 'air_temp', 'air_tmp'],
+  precip_1h_mm: ['1h\u306e\u964d\u6c34\u91cf', 'precip_1h[mm]', 'precip_1h'],
+  sunshine_1h_h: ['1h\u306e\u65e5\u7167\u6642\u9593', 'sunshine_1h[h]', 'sunshine_1h'],
+};
+
+function _proxyMeasurementColumns(header) {
+  const headers = header.map(_proxyHeaderName);
+  const indexes = new Map(headers.map((name, index) => [name, index]));
+  return Object.fromEntries(Object.entries(PROXY_MEASUREMENT_HEADERS).flatMap(([field, aliases]) => {
+    const name = [field, ...aliases].find((candidate) => indexes.has(candidate));
+    return name === undefined ? [] : [[field, {
+      name, index: indexes.get(name), divisor: name === 'Battery_voltage(mV)' ? 1000 : 1,
+    }]];
+  }));
+}
+
+function _proxyDisplayValues(values, columns, normalized) {
+  const fields = Object.entries(columns).sort(([, a], [, b]) => a.index - b.index);
+  if (!fields.length) return [];
+  const rows = normalized ? values.slice(1) : values;
+  const display = rows.map((row) => fields.map(([, { index, divisor }]) => {
+    const cell = String(row[index] ?? '');
+    if (!normalized || divisor === 1 || !cell.trim()) return cell;
+    const number = Number(cell);
+    return Number.isFinite(number) ? String(number / divisor) : '';
+  }));
+  return normalized ? [fields.map(([field]) => field), ...display] : display;
 }
 
 function doPost(e) {
@@ -121,24 +135,48 @@ function doPost(e) {
     }
 
     const remote = SpreadsheetApp.openById(src.spreadsheetId);
-    const allowedSheets = _proxyAllowedSheets(src).filter((name) => name === String(src.sheetName).trim()
+    const mainSheetName = String(src.sheetName).trim();
+    const allowedSheets = _proxyAllowedSheets(src).filter((name) => name === mainSheetName
       || !sourceRows.some((other) => other.spreadsheetId === src.spreadsheetId
         && String(other.sheetName).trim() === name
         && (!_proxyEnabled(other.enabled) || !_proxyAuthorize(ss, email, other.sourceId, sourceRows))));
-    if (body.action === 'sheetNames') {
-      return _proxyJson({ ok: true, names: allowedSheets.filter((name) =>
-        name !== 'events' && !!remote.getSheetByName(name)) });
+    const normalized = body.action === 'measurements';
+    const tabs = new Map();
+    if (normalized || body.action === 'sheetNames') {
+      for (const name of allowedSheets) {
+        if (name === 'events') continue;
+        const sheet = remote.getSheetByName(name);
+        if (sheet) tabs.set(name, sheet);
+      }
     }
-    const sheetName = body.sheetName ? String(body.sheetName).trim() : String(src.sheetName).trim();
+    if (body.action === 'sheetNames') {
+      return _proxyJson({ ok: true, names: [...tabs.keys()] });
+    }
+    const preferred = String(body.preferredSheetName || '').trim();
+    const sheetName = normalized
+      ? (tabs.has(preferred) ? preferred : tabs.has(mainSheetName) ? mainSheetName : tabs.keys().next().value ?? mainSheetName)
+      : body.sheetName ? String(body.sheetName).trim() : mainSheetName;
     if (!allowedSheets.includes(sheetName)) return _proxyJson({ ok: false, error: 'forbidden' });
-    const sh = remote.getSheetByName(sheetName);
+    const sh = normalized ? tabs.get(sheetName) : remote.getSheetByName(sheetName);
     if (!sh) return _proxyJson({ ok: false, error: 'sheetName not found' });
-    const headerRow = sheetName === String(src.sheetName).trim() ? Math.max(1, Number(src.headerRow) || 1) : 1;
+    const result = normalized ? { sheetName, sheetNames: [...tabs.keys()] } : {};
+    const headerRow = sheetName === mainSheetName ? Math.max(1, Number(src.headerRow) || 1) : 1;
     const last = sh.getLastRow();
-    if (last < headerRow) return _proxyJson({ ok: true, values: [] });
+    if (last < headerRow) return _proxyJson({ ok: true, ...result, values: [] });
     const values = sh.getRange(headerRow, 1, last - headerRow + 1, sh.getLastColumn())
       .getValues();
-    return _proxyJson({ ok: true, values: _proxyDisplayValues(values, src.schemaType, sheetName === 'events') });
+    const columns = sheetName === 'events'
+      ? Object.fromEntries(values[0].flatMap((header, index) => {
+        const field = _proxyHeaderName(header);
+        return ['date', 'label', 'color', 'deviceId', 'enabled', 'oldDeviceId', 'newDeviceId'].includes(field)
+          ? [[field, { index }]] : [];
+      }))
+      : _proxyMeasurementColumns(values[0]);
+    if (normalized && !columns.ts) return _proxyJson({ ok: false, ...result, error: 'measurement timestamp header not found' });
+    if (normalized && !Object.keys(columns).some((field) => !['ts', 'deviceId', 'sensorNumber'].includes(field))) {
+      return _proxyJson({ ok: false, ...result, error: 'measurement metric header not found' });
+    }
+    return _proxyJson({ ok: true, ...result, values: _proxyDisplayValues(values, columns, normalized) });
   } catch (err) {
     return _proxyJson({ ok: false, error: 'request denied' });
   }
@@ -268,9 +306,9 @@ function _proxySheetAsObjects(ss, name) {
   const values = sh.getDataRange().getValues();
   const header = values[0] || [];
   const required = name === PROXY_SOURCES_SHEET
-    ? ['sourceId', 'spreadsheetId', 'sheetName', 'enabled', 'schemaType']
+    ? ['sourceId', 'spreadsheetId', 'sheetName', 'enabled']
     : name === PROXY_ACL_SHEET ? ['email', 'sourceId'] : [];
-  const optional = name === PROXY_SOURCES_SHEET ? ['headerRow', 'allowedSheetNames'] : [];
+  const optional = name === PROXY_SOURCES_SHEET ? ['headerRow', 'allowedSheetNames', 'schemaType'] : [];
   if (required.some((field) => header.filter((value) => value === field).length !== 1)
       || optional.some((field) => header.filter((value) => value === field).length > 1)) {
     throw new Error('ambiguous registry columns');

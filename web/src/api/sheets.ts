@@ -4,7 +4,7 @@
 
 import { getValidIdToken } from "../auth/google";
 import { requireProxyUrl } from "../releaseConfig";
-import { isSchemaType, toNormalized, type NormalizedRow } from "../adapters";
+import { toNormalized, type NormalizedField, type NormalizedRow } from "../adapters";
 import type { DeviceReplacement } from "../deviceReplacements";
 import { parseTs } from "../settings";
 import type {
@@ -103,11 +103,10 @@ function parseSources(raw: Record<string, string>[]): SourceRow[] {
   return raw.flatMap<SourceRow>((r) => {
     const sourceId = (r.sourceId || "").trim();
     const spreadsheetId = (r.spreadsheetId || "").trim();
-    const schemaType = (r.schemaType || "").trim();
     const accessMode = (r.accessMode || "").trim().toLowerCase() || "direct";
     const headerRow = r.headerRow?.trim() ? Number(r.headerRow) : 1;
     const tz = (r.tz || "").trim() || "Asia/Tokyo";
-    if (!sourceId || !spreadsheetId || !isSchemaType(schemaType)
+    if (!sourceId || !spreadsheetId
       || (accessMode !== "direct" && accessMode !== "proxy")
       || !Number.isSafeInteger(headerRow) || headerRow < 1) return [];
     try {
@@ -116,7 +115,7 @@ function parseSources(raw: Record<string, string>[]): SourceRow[] {
       return [];
     }
     return [{
-      sourceId, displayName: (r.displayName || r.sourceId || "").trim(), schemaType,
+      sourceId, displayName: (r.displayName || r.sourceId || "").trim(),
       spreadsheetId, sheetName: (r.sheetName || "Sheet1").trim(), headerRow,
       siteId: (r.siteId || "").trim(), tz, accessMode,
       enabled: parseBool(r.enabled), notes: r.notes || undefined,
@@ -163,7 +162,12 @@ export async function loadSourceEvents(
   source: SourceRow,
   idToken: string,
 ): Promise<{ events: EventRow[]; replacements: DeviceReplacement[] }> {
-  return parseSourceEvents(await readProxy(source, idToken, "events"));
+  const json = await postProxy<{ values?: string[][] }>(idToken, { sourceId: source.sourceId, sheetName: "events" });
+  if (json.ok !== true) {
+    if (json.error === "sheetName not found") return { events: [], replacements: [] };
+    throw new Error(json.error || "proxy denied");
+  }
+  return parseSourceEvents(json.values ?? []);
 }
 
 function parseTheme(rows: string[][]): Theme | null {
@@ -191,35 +195,38 @@ export function parseLayouts(rows: string[][]): LayoutConfig[] {
 
 // ─── per-source data reads ──────────────────────────────────────────────────
 
-export interface DataSourceResult {
+export type DataSourceResult = {
   source: SourceRow;
-  rows: NormalizedRow[];
-}
-
-export async function getSheetNames(source: SourceRow, idToken: string): Promise<string[]> {
-  const result = await postProxy<{ names?: string[] }>(idToken, { action: "sheetNames", sourceId: source.sourceId });
-  if (result.ok !== true) throw new Error(result.error || "proxy denied");
-  return result.names ?? [];
-}
-
-async function readProxy(src: SourceRow, idToken: string, sheetNameOverride?: string): Promise<string[][]> {
-  const json = await postProxy<{ values?: string[][] }>(idToken, {
-    sourceId: src.sourceId, sheetName: sheetNameOverride || undefined,
-  });
-  if (json.ok !== true) {
-    if (sheetNameOverride === "events" && json.error === "sheetName not found") return [];
-    throw new Error(json.error || "proxy denied");
-  }
-  return json.values ?? [];
-}
+  sheetName: string;
+  sheetNames: string[];
+} & (
+  | { fields: NormalizedField[]; rows: NormalizedRow[]; error?: never }
+  | { error: string }
+);
 
 export async function loadDataSource(
   source: SourceRow,
   idToken: string,
-  options?: { sheetNameOverride?: string },
+  preferredSheetName?: string,
 ): Promise<DataSourceResult> {
-  const values = await readProxy(source, idToken, options?.sheetNameOverride);
-  return { source, rows: toNormalized(source.schemaType, values) };
+  const json = await postProxy<{ values?: string[][]; sheetName?: string; sheetNames?: string[] }>(idToken, {
+    action: "measurements", sourceId: source.sourceId, preferredSheetName,
+  });
+  const headerError = json.ok === true ? null
+    : json.error === "measurement timestamp header not found"
+      ? "測定時刻の列が見つかりません。ヘッダー行に ts、Date、または date を指定してください。"
+      : json.error === "measurement metric header not found"
+        ? "読み取れる測定項目の列が見つかりません。列名と単位を確認してください。"
+        : null;
+  if (json.ok !== true && !headerError) throw new Error(json.error || "proxy denied");
+  const { sheetName, sheetNames } = json;
+  if (typeof sheetName !== "string" || !Array.isArray(sheetNames) || !sheetNames.includes(sheetName)) {
+    throw new Error("接続先の閲覧 Proxy を、列名での測定データ読み取りに対応した公開版へ更新してください。");
+  }
+  const result = { source, sheetName, sheetNames };
+  if (headerError) return { ...result, error: headerError };
+  if (!Array.isArray(json.values)) throw new Error("閲覧 Proxy の測定データの形式が正しくありません。");
+  return { ...result, ...toNormalized(json.values) };
 }
 
 // ─── access-control helper ─────────────────────────────────────────────────

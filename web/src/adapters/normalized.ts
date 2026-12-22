@@ -1,8 +1,7 @@
 /**
- * Normalized data row shared across all data-source schema adapters
- * (matches Python `scripts/adapters/normalized.py`).
+ * Normalized measurement row used by the dashboard and CSV export.
  *
- * All numeric fields are optional. Adapters set only what the underlying
+ * All numeric fields are optional. The reader sets only what the underlying
  * sheet contains; missing or non-numeric cells become `undefined`.
  */
 export interface NormalizedRow {

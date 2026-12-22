@@ -133,7 +133,7 @@ export function BatteryNotificationSettings({ source, user, monitoringAvailable,
       </div>
       <p className="mt-1 text-sm text-slate-600">
         しきい値を{above ? "上回った" : "下回った"}機器をダッシュボードに表示します。Web プッシュは有効にした端末にのみ届きます。
-        {source.schemaType === "remote-ftp" ? "FTP データの取り込み後、定期チェックで判定します。" : "受信済みのデータを定期チェックで判定します。"}
+        シートに記録されたデータを定期チェックで判定します。
       </p>
       {monitoringAvailable && !!conditions?.length && (
         <label className="mt-3 block text-sm">

@@ -10,7 +10,7 @@ vi.mock("../auth/google", async (importOriginal) => ({
 }));
 
 const source: SourceRow = {
-  sourceId: "synthetic-source", displayName: "synthetic", schemaType: "remote-ftp",
+  sourceId: "synthetic-source", displayName: "synthetic",
   spreadsheetId: "synthetic-book", sheetName: "sensor_raw", headerRow: 1,
   siteId: "synthetic-site", tz: "Asia/Tokyo", accessMode: "direct", enabled: true,
 };
@@ -166,18 +166,19 @@ describe("protected API routing", () => {
     const { getValidIdToken } = await import("../auth/google");
     vi.mocked(getValidIdToken).mockResolvedValueOnce("renewed-registry")
       .mockResolvedValueOnce("renewed-data").mockResolvedValueOnce("renewed-events")
-      .mockResolvedValueOnce("renewed-tabs").mockResolvedValueOnce("renewed-admin");
-    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true, revision: "initial", values: [] }) });
+      .mockResolvedValueOnce("renewed-admin");
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+      ok: true, revision: "initial", values: [], sheetName: source.sheetName, sheetNames: [source.sheetName],
+    }) });
     vi.stubGlobal("fetch", fetch);
     const api = await import("../api/sheets");
     const { adminGetSheet } = await import("../api/admin");
     await api.loadAllRegistry("expired");
     await api.loadDataSource(source, "expired");
     await api.loadSourceEvents(source, "expired");
-    await api.getSheetNames(source, "expired");
     await adminGetSheet("expired", "sources");
     expect(fetch.mock.calls.map(([, options]) => JSON.parse(options.body).idToken))
-      .toEqual(["renewed-registry", "renewed-data", "renewed-events", "renewed-tabs", "renewed-admin"]);
+      .toEqual(["renewed-registry", "renewed-data", "renewed-events", "renewed-admin"]);
   });
 
   it("does not send a request when renewal fails", async () => {
@@ -213,15 +214,23 @@ describe("protected API routing", () => {
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(Array(3).fill("https://example.invalid/proxy"));
   });
 
-  it("routes historical FTP sources and allowed tabs through the proxy even with legacy direct metadata", async () => {
+  it("requests measurements and allowed tabs together through the proxy with legacy direct metadata", async () => {
     vi.stubEnv("VITE_GAS_PROXY_URL", "https://example.invalid/proxy");
-    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true, values: [], names: ["sensor_raw"] }) });
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+      ok: true, sheetName: "sensor_9am", sheetNames: ["sensor_raw", "sensor_9am"],
+      values: [["ts", "deviceId", "vwc_pct"], ["2026-01-01T00:00:00Z", "device-1", "30"]],
+    }) });
     vi.stubGlobal("fetch", fetch);
-    const { loadDataSource, getSheetNames } = await import("../api/sheets");
-    await loadDataSource(source, "synthetic-token");
-    expect(await getSheetNames(source, "synthetic-token")).toEqual(["sensor_raw"]);
-    expect(fetch.mock.calls.every(([url]) => url === "https://example.invalid/proxy")).toBe(true);
-    expect(JSON.parse(fetch.mock.calls[1][1].body).action).toBe("sheetNames");
+    const { loadDataSource } = await import("../api/sheets");
+    expect(await loadDataSource(source, "synthetic-token", "sensor_9am")).toMatchObject({
+      sheetName: "sensor_9am", sheetNames: ["sensor_raw", "sensor_9am"],
+      rows: [{ ts: "2026-01-01T00:00:00Z", deviceId: "device-1", vwc_pct: 30 }],
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][0]).toBe("https://example.invalid/proxy");
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+      action: "measurements", preferredSheetName: "sensor_9am",
+    });
   });
 
   it.each(["", "http://example.invalid/proxy"])("does not send any reads with an invalid proxy URL (%s)", async (url) => {
@@ -233,7 +242,6 @@ describe("protected API routing", () => {
     await expect(api.loadAllRegistry(token)).rejects.toThrow("VITE_GAS_PROXY_URL");
     await expect(api.loadDataSource(source, token)).rejects.toThrow("VITE_GAS_PROXY_URL");
     await expect(api.loadSourceEvents(source, token)).rejects.toThrow("VITE_GAS_PROXY_URL");
-    await expect(api.getSheetNames(source, token)).rejects.toThrow("VITE_GAS_PROXY_URL");
     expect(fetch).not.toHaveBeenCalled();
   });
 

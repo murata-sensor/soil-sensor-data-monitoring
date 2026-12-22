@@ -8,6 +8,7 @@ import * as browserPush from "../batteryPush";
 import * as pushState from "../batteryPushState";
 import { useApp } from "../store";
 import { DEFAULT_THEME, type CropSeasonSettings, type SourceRow } from "../types";
+import type { NormalizedRow } from "../adapters";
 import { format } from "date-fns";
 
 vi.mock("react-chartjs-2", () => ({ Line: () => null }));
@@ -27,17 +28,23 @@ vi.mock("react-grid-layout", () => ({
 
 const email = "viewer@example.test";
 const sources: SourceRow[] = ["first", "second", "denied"].map((id) => ({
-  sourceId: `synthetic-${id}`, displayName: `Synthetic ${id}`, schemaType: "pc-serial",
+  sourceId: `synthetic-${id}`, displayName: `Synthetic ${id}`,
   spreadsheetId: `synthetic-${id}-book`, sheetName: "measurements", headerRow: 1,
   siteId: "synthetic-site", tz: "Asia/Tokyo", accessMode: "direct", enabled: true,
 }));
 
-function fixture(ftp = false, noAllowedSources = false) {
+const measurementFields = ["ts", "deviceId", "vwc_pct", "vwc_rock_pct", "vwc_coco_pct", "ec_bulk_dsm",
+  "ec_pore_dsm", "temperature_c", "battery_v"] as const;
+
+function measurements(source: SourceRow, rows: NormalizedRow[] = []) {
+  return { source, fields: [...measurementFields], sheetName: source.sheetName, sheetNames: [source.sheetName], rows };
+}
+
+function fixture(multipleTabs = false, noAllowedSources = false) {
   vi.stubEnv("VITE_GAS_PROXY_URL", "https://example.test/proxy");
   localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify({ dateRange: { type: "all" } }));
   useApp.getState().setSelectedSource(null);
-  const list = sources.map((source, index) => ftp && index === 0
-    ? { ...source, schemaType: "remote-ftp" as const, sheetName: "sensor_raw" } : source);
+  const list = sources.map((source) => ({ ...source }));
   const registry: api.RegistryData = {
     sources: list, users: [{ email, role: "viewer", enabled: true }],
     acl: (noAllowedSources ? [] : list.slice(0, 2))
@@ -45,9 +52,13 @@ function fixture(ftp = false, noAllowedSources = false) {
     theme: DEFAULT_THEME, layouts: [],
   };
   const loadRegistry = vi.spyOn(api, "loadAllRegistry").mockResolvedValue(registry);
-  const data = vi.spyOn(api, "loadDataSource").mockImplementation(async (source) => ({ source, rows: [] }));
+  const data = vi.spyOn(api, "loadDataSource").mockImplementation(async (source, _token, preferredSheetName) => {
+    const result = measurements(source);
+    if (!multipleTabs || source.sourceId !== list[0].sourceId) return result;
+    const sheetNames = [source.sheetName, "history"];
+    return { ...result, sheetNames, sheetName: preferredSheetName === "history" ? preferredSheetName : source.sheetName };
+  });
   const events = vi.spyOn(api, "loadSourceEvents").mockResolvedValue({ events: [], replacements: [] });
-  vi.spyOn(api, "getSheetNames").mockResolvedValue(["sensor_raw", "sensor_2025"]);
   useApp.getState().setUser({ email, idToken: "synthetic-token" });
   return { registry, loadRegistry, data, events, view: () => render(<Dashboard />) };
 }
@@ -121,7 +132,6 @@ describe("dashboard loading without redundant source reads", () => {
       removeEventListener: vi.fn(),
     }));
     const { view, registry, data } = fixture();
-    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
     const savedSettings = {
       dateRange: { type: "last7d" },
       substrateTypes: { [registry.sources[0].sourceId]: "cocopeat" },
@@ -129,7 +139,7 @@ describe("dashboard loading without redundant source reads", () => {
     localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify(savedSettings));
     const timestamp = new Date().toISOString();
     data.mockImplementation(async (source) => ({
-      source,
+      ...measurements(source),
       rows: [
         { deviceId: "device-a", ts: timestamp, vwc_pct: 12 },
         { deviceId: "device-b", ts: timestamp, vwc_pct: 14 },
@@ -191,12 +201,11 @@ describe("dashboard loading without redundant source reads", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("defaults to all M5Stack devices and can register this browser separately from the shared warning", async () => {
+  it("defaults to all source devices and can register this browser separately from the shared warning", async () => {
     vi.stubGlobal("matchMedia", () => ({
       matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
     }));
     const { view, registry } = fixture();
-    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
     registry.batteryMonitoring = true;
     vi.spyOn(auth, "getValidIdToken").mockResolvedValue("refreshed-token");
     vi.spyOn(browserPush, "watchBatteryPush").mockResolvedValue(() => {});
@@ -209,8 +218,8 @@ describe("dashboard loading without redundant source reads", () => {
       .mockRejectedValueOnce(new Error("端末またはブラウザーの設定で通知を許可してください。"))
       .mockResolvedValue("synthetic-installation");
     const requests: Record<string, unknown>[] = [];
-    const reading = { deviceId: "m5-01", value: 4.83, measuredAt: "2026-01-02T00:00:00Z" };
-    const otherReading = { ...reading, deviceId: "m5-02" };
+    const reading = { deviceId: "logger-01", value: 4.83, measuredAt: "2026-01-02T00:00:00Z" };
+    const otherReading = { ...reading, deviceId: "logger-02" };
     const individualRule = { unit: "V", threshold: 4.5, lastSentAt: null, failed: false };
     let threshold: number | null = null;
     let override: typeof individualRule | null = individualRule;
@@ -260,27 +269,27 @@ describe("dashboard loading without redundant source reads", () => {
     const notifications = screen.getByRole("button", { name: "通知設定" });
     fireEvent.click(notifications);
     const panel = within(screen.getByRole("region", { name: /^バッテリー通知設定/ }));
-    expect(await panel.findByRole("option", { name: "m5-01" })).toBeInTheDocument();
+    expect(await panel.findByRole("option", { name: "logger-01" })).toBeInTheDocument();
     const target = panel.getByRole("combobox", { name: "対象機器" });
     expect(target).toHaveDisplayValue("このデータソースの全機器");
     fireEvent.change(panel.getByRole("spinbutton", { name: "通知しきい値 (V)" }), { target: { value: "5" } });
     fireEvent.click(panel.getByRole("button", { name: "共通のしきい値を保存" }));
     expect(await panel.findByText("共通のしきい値を保存しました。")).toBeInTheDocument();
     const warning = await screen.findByRole("region", { name: "バッテリー警告" });
-    expect(warning).toHaveTextContent(/m5-01.*4\.83 V.*しきい値 5 V/);
-    expect(warning).not.toHaveTextContent("m5-02");
+    expect(warning).toHaveTextContent(/logger-01.*4\.83 V.*しきい値 5 V/);
+    expect(warning).not.toHaveTextContent("logger-02");
     expect(requestRegistration).not.toHaveBeenCalled();
     expect(requests.find(({ action }) => action === "saveBatteryNotification")).toEqual({
       action: "saveBatteryNotification", deviceId: null, threshold: 5, unit: "V",
       sourceId: registry.sources[0].sourceId, idToken: "refreshed-token",
     });
-    fireEvent.change(target, { target: { value: "m5-02" } });
+    fireEvent.change(target, { target: { value: "logger-02" } });
     expect(panel.getByText("警告条件：個別設定を使用中")).toBeInTheDocument();
     expect(panel.getByRole("spinbutton", { name: "通知しきい値 (V)" })).toHaveValue(4.5);
     fireEvent.click(panel.getByRole("button", { name: "共通設定に戻す" }));
     expect(await panel.findByText("警告条件：共通設定を使用中")).toBeInTheDocument();
     expect(panel.getByRole("spinbutton", { name: "通知しきい値 (V)" })).toHaveValue(5);
-    await waitFor(() => expect(warning).toHaveTextContent(/m5-02.*しきい値 5 V/));
+    await waitFor(() => expect(warning).toHaveTextContent(/logger-02.*しきい値 5 V/));
     const enable = panel.getByRole("button", { name: "この端末にプッシュ通知を送る" });
     fireEvent.click(enable);
     expect(await panel.findByText("端末またはブラウザーの設定で通知を許可してください。")).toBeInTheDocument();
@@ -356,10 +365,9 @@ describe("dashboard loading without redundant source reads", () => {
   });
 
   it("explains synchronized chart times and missing measurement intervals", async () => {
-    const { view, registry, data } = fixture();
-    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    const { view, data } = fixture();
     data.mockImplementation(async (source) => ({
-      source,
+      ...measurements(source),
       rows: [{ deviceId: "device-a", ts: new Date().toISOString(), vwc_pct: 12 }],
     }));
 
@@ -370,12 +378,11 @@ describe("dashboard loading without redundant source reads", () => {
       .toBeInTheDocument();
   });
 
-  it("shows M5Stack latest times from loaded data even outside the selected period", async () => {
-    const { view, registry, data } = fixture();
-    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+  it("shows latest times from loaded data even outside the selected period", async () => {
+    const { view, data } = fixture();
     localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify({ dateRange: { type: "last7d" } }));
     data.mockImplementation(async (source) => ({
-      source, rows: [{ deviceId: "device-a", ts: "2020-01-02T03:04:05Z", vwc_pct: 12 }],
+      ...measurements(source), rows: [{ deviceId: "device-a", ts: "2020-01-02T03:04:05Z", vwc_pct: 12 }],
     }));
     const screen = view();
     await settled();
@@ -397,8 +404,7 @@ describe("dashboard loading without redundant source reads", () => {
   });
 
   it("uses compact breakpoint layouts for the default stack without changing saved preferences", async () => {
-    const { view, registry } = fixture();
-    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    const { view } = fixture();
     const screen = view();
     await settled();
 
@@ -424,8 +430,7 @@ describe("dashboard loading without redundant source reads", () => {
   it("bases grid row height on the measured container width", async () => {
     vi.stubGlobal("innerWidth", 1200);
     gridWidth.value = 390;
-    const { view, registry } = fixture();
-    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    const { view } = fixture();
     const screen = view();
     await settled();
 
@@ -441,11 +446,10 @@ describe("dashboard loading without redundant source reads", () => {
   });
 
   it("offers a one-tap jump to all loaded data when a selected period is empty", async () => {
-    const { view, registry, data } = fixture();
-    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    const { view, data } = fixture();
     localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify({ dateRange: { type: "last7d" } }));
     data.mockImplementation(async (source) => ({
-      source, rows: [{ deviceId: "device-a", ts: "2020-01-02T03:04:05Z", vwc_pct: 12 }],
+      ...measurements(source), rows: [{ deviceId: "device-a", ts: "2020-01-02T03:04:05Z", vwc_pct: 12 }],
     }));
     const screen = view();
     await settled();
@@ -457,12 +461,11 @@ describe("dashboard loading without redundant source reads", () => {
   });
 
   it("jumps directly to the latest recorded day", async () => {
-    const { view, registry, data } = fixture();
-    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    const { view, data } = fixture();
     localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify({ dateRange: { type: "last7d" } }));
     const timestamp = Date.parse("2020-01-02T03:04:05Z");
     data.mockImplementation(async (source) => ({
-      source, rows: [{ deviceId: "device-a", ts: new Date(timestamp).toISOString(), vwc_pct: 12 }],
+      ...measurements(source), rows: [{ deviceId: "device-a", ts: new Date(timestamp).toISOString(), vwc_pct: 12 }],
     }));
     const screen = view();
     await settled();
@@ -476,10 +479,9 @@ describe("dashboard loading without redundant source reads", () => {
   });
 
   it("offers direct year shortcuts for years with loaded data", async () => {
-    const { view, registry, data } = fixture();
-    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    const { view, data } = fixture();
     data.mockImplementation(async (source) => ({
-      source,
+      ...measurements(source),
       rows: [
         { deviceId: "device-a", ts: "2020-01-02T03:04:05Z", vwc_pct: 12 },
         { deviceId: "device-a", ts: "2021-01-02T03:04:05Z", vwc_pct: 14 },
@@ -496,10 +498,9 @@ describe("dashboard loading without redundant source reads", () => {
   });
 
   it("shares the selected sensor between the dashboard and measurement table", async () => {
-    const { view, registry, data } = fixture();
-    registry.sources[0] = { ...registry.sources[0], schemaType: "m5stack" };
+    const { view, data } = fixture();
     data.mockImplementation(async (source) => ({
-      source,
+      ...measurements(source),
       rows: [
         { deviceId: "device-a", ts: "2020-01-02T03:04:05Z", vwc_pct: 12 },
         { deviceId: "device-b", ts: "2020-01-02T03:04:05Z", vwc_pct: 42 },
@@ -528,11 +529,10 @@ describe("dashboard loading without redundant source reads", () => {
     registry.sources[0] = {
       ...registry.sources[0],
       displayName: "Synthetic cucumber",
-      schemaType: "m5stack",
     };
     setCropSeasonSettings(registry.sources[0].sourceId, { mode: "auto", gapDays: 14, seasons: [] });
     data.mockImplementation(async (source) => ({
-      source,
+      ...measurements(source),
       rows: [
         { deviceId: "sensor-a", ts: "2026-03-01T00:00:00+09:00", vwc_pct: 12 },
         { deviceId: "sensor-a", ts: "2026-03-02T00:00:00+09:00", vwc_pct: 14 },
@@ -561,12 +561,8 @@ describe("dashboard loading without redundant source reads", () => {
 
   it("filters manually named seasons on a different configured source", async () => {
     const { view, registry, data } = fixture();
-    registry.sources[0] = {
-      ...registry.sources[0],
-      schemaType: "m5stack",
-    };
     data.mockImplementation(async (source) => ({
-      source,
+      ...measurements(source),
       rows: [
         { deviceId: "sensor-a", ts: "2026-03-01T00:00:00+09:00", vwc_pct: 12 },
         { deviceId: "sensor-a", ts: "2026-09-01T00:00:00+09:00", vwc_pct: 42 },
@@ -635,7 +631,8 @@ describe("dashboard loading without redundant source reads", () => {
       data: data.mock.calls.length, events: events.mock.calls.length })
       .toEqual({ registry: 1, data: 1, events: 1 });
     expect(data.mock.calls[0][0].sourceId).toBe(sources[0].sourceId);
-    expect(screen.queryByRole("option", { name: "Synthetic denied [pc-serial]" })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Synthetic first" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Synthetic denied" })).not.toBeInTheDocument();
   });
 
   it("switches sources without reloading the registry or probing all sources", async () => {
@@ -643,7 +640,7 @@ describe("dashboard loading without redundant source reads", () => {
     const screen = view();
     await settled();
     vi.clearAllMocks();
-    fireEvent.change(screen.getByRole("option", { name: "Synthetic first [pc-serial]" }).closest("select")!,
+    fireEvent.change(screen.getByRole("option", { name: "Synthetic first" }).closest("select")!,
       { target: { value: sources[1].sourceId } });
     await settled();
     expect({ registry: loadRegistry.mock.calls.length,
@@ -656,14 +653,33 @@ describe("dashboard loading without redundant source reads", () => {
     const { view, loadRegistry, data } = fixture(true);
     const screen = view();
     await settled();
-    await waitFor(() => expect(screen.getByRole("option", { name: "sensor_2025" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("option", { name: "history" })).toBeInTheDocument());
     vi.clearAllMocks();
-    fireEvent.change(screen.getByRole("option", { name: "sensor_raw" }).closest("select")!,
-      { target: { value: "sensor_2025" } });
+    const tabs = screen.getByRole("combobox", { name: "シート：" });
+    fireEvent.change(tabs, { target: { value: "history" } });
     await settled();
     expect(loadRegistry).not.toHaveBeenCalled();
     expect(data).toHaveBeenCalledTimes(1);
-    expect(data.mock.calls[0][2]).toEqual({ sheetNameOverride: "sensor_2025" });
+    expect(data.mock.calls[0][2]).toBe("history");
+    expect(tabs).toHaveValue("history");
+  });
+
+  it("can switch away from a saved tab whose headers no longer match", async () => {
+    const { view, data } = fixture(true);
+    localStorage.setItem(`soil-sensor-settings-${email}`, JSON.stringify({
+      dateRange: { type: "all" }, ftpSheetName: "history",
+    }));
+    data.mockResolvedValueOnce({
+      source: sources[0], sheetName: "history", sheetNames: ["measurements", "history"],
+      error: "測定時刻の列が見つかりません。",
+    });
+    const screen = view();
+    expect(await screen.findByRole("alert")).toHaveTextContent("測定時刻の列が見つかりません");
+    const tabs = screen.getByRole("combobox", { name: "シート：" });
+    expect(tabs).toHaveValue("history");
+    fireEvent.change(tabs, { target: { value: "measurements" } });
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(data.mock.calls.map((call) => call[2])).toEqual(["history", "measurements"]);
   });
 
   it("preserves the latest source selection while the registry request is pending", async () => {

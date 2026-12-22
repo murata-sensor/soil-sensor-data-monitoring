@@ -1,29 +1,33 @@
-import { NormalizedRow } from "./normalized";
-import * as m5stack from "./m5stack";
-import * as mechatrax from "./mechatrax";
-import * as pcSerial from "./pcSerial";
-import * as remoteFtp from "./remoteFtp";
+import { isMetric } from "../configValidation";
+import { toFloat, type NormalizedField, type NormalizedRow } from "./normalized";
 
-export type SchemaType =
-  | typeof m5stack.KEY
-  | typeof mechatrax.KEY
-  | typeof pcSerial.KEY
-  | typeof remoteFtp.KEY;
-
-const ADAPTERS: Record<SchemaType, { toNormalized(v: string[][]): NormalizedRow[] }> = {
-  [m5stack.KEY]: m5stack,
-  [mechatrax.KEY]: mechatrax,
-  [pcSerial.KEY]: pcSerial,
-  [remoteFtp.KEY]: remoteFtp,
-};
-
-export function isSchemaType(s: string): s is SchemaType {
-  return Object.hasOwn(ADAPTERS, s);
+function isField(field: string): field is NormalizedField {
+  return field === "ts" || field === "deviceId" || field === "sensorNumber" || isMetric(field);
 }
 
-export function toNormalized(schemaType: SchemaType, values: string[][]): NormalizedRow[] {
-  return ADAPTERS[schemaType].toNormalized(values);
+export function toNormalized(values: string[][]): { fields: NormalizedField[]; rows: NormalizedRow[] } {
+  const [header = [], ...measurements] = values;
+  const fields: NormalizedField[] = [];
+  const columns = header.flatMap((field, index) => {
+    if (!isField(field)) return [];
+    fields.push(field);
+    return [{ field, index }];
+  });
+  const rows: NormalizedRow[] = [];
+  for (const cells of measurements) {
+    const row: NormalizedRow = {};
+    for (const { field, index } of columns) {
+      if (field === "ts" || field === "deviceId" || field === "sensorNumber") {
+        const text = (cells[index] ?? "").trim();
+        if (text) row[field] = text;
+      } else {
+        const number = toFloat(cells[index]);
+        if (number !== undefined) row[field] = number;
+      }
+    }
+    if (row.ts !== undefined || row.deviceId !== undefined) rows.push(row);
+  }
+  return { fields, rows };
 }
 
-export { m5stack, mechatrax, pcSerial, remoteFtp };
-export type { NormalizedRow };
+export type { NormalizedField, NormalizedRow };

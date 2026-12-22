@@ -7,7 +7,7 @@
  * POST JSON:
  *   { idToken: "...", action: "putRows",
  *     sheet: "sources", expectedRevision: "<revision from getSheet>",
- *     rows: [["sourceId","displayName","schemaType",...], ["src-001","A圃場","m5stack",...]] }
+ *     rows: [["sourceId","displayName","sheetName",...], ["src-001","A圃場","Sheet1",...]] }
  *
  * Actions:
  *   "putRows"   — validate and replace all given rows (header + data)
@@ -74,8 +74,8 @@ function _adminUserEmailsAreUnique(rows) {
 function _adminRegistryRowsAreValid(sheet, rows) {
   const header = rows[0] || [];
   const required = sheet === 'sources'
-    ? ['sourceId', 'spreadsheetId', 'sheetName', 'enabled', 'schemaType'] : ['email', 'sourceId'];
-  const optional = sheet === 'sources' ? ['headerRow', 'allowedSheetNames'] : [];
+    ? ['sourceId', 'spreadsheetId', 'sheetName', 'enabled'] : ['email', 'sourceId'];
+  const optional = sheet === 'sources' ? ['headerRow', 'allowedSheetNames', 'schemaType'] : [];
   if (required.some((field) => header.filter((value) => value === field).length !== 1)
       || optional.some((field) => header.filter((value) => value === field).length > 1)) return false;
   if (sheet !== 'sources') return true;

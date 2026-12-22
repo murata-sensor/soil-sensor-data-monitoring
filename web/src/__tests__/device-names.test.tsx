@@ -28,7 +28,7 @@ it("saves names by source, shows the device number, and discards cancelled edits
   const email = "name-test@example.test";
   const key = `soil-sensor-settings-${email}`;
   const sources: SourceRow[] = ["first", "second"].map((id) => ({
-    sourceId: id, displayName: id, schemaType: "m5stack",
+    sourceId: id, displayName: id,
     spreadsheetId: id, sheetName: "measurements", headerRow: 1,
     siteId: "site", tz: "Asia/Tokyo", accessMode: "proxy", enabled: true,
   }));
@@ -42,7 +42,8 @@ it("saves names by source, shows the device number, and discards cancelled edits
     theme: DEFAULT_THEME, layouts: [],
   });
   vi.spyOn(api, "loadDataSource").mockImplementation(async (source) => ({
-    source, rows: [{ deviceId: "device", ts: "2020-01-02T03:04:05Z", vwc_pct: 12 }],
+    source, sheetName: source.sheetName, sheetNames: [source.sheetName], fields: ["ts", "deviceId", "vwc_pct"],
+    rows: [{ deviceId: "device", ts: "2020-01-02T03:04:05Z", vwc_pct: 12 }],
   }));
   vi.spyOn(api, "loadSourceEvents").mockResolvedValue({ events: [], replacements: [] });
   useApp.getState().setSelectedSource(null);
@@ -81,7 +82,7 @@ it("persists hidden sensors and removes them from dashboard views without deleti
   const email = "hidden-device-test@example.test";
   const key = `soil-sensor-settings-${email}`;
   const source: SourceRow = {
-    sourceId: "first", displayName: "First", schemaType: "m5stack",
+    sourceId: "first", displayName: "First",
     spreadsheetId: "first", sheetName: "measurements", headerRow: 1,
     siteId: "site", tz: "Asia/Tokyo", accessMode: "proxy", enabled: true,
   };
@@ -97,7 +98,9 @@ it("persists hidden sensors and removes them from dashboard views without deleti
     acl: [{ email, sourceId: source.sourceId, permission: "read" }],
     theme: DEFAULT_THEME, layouts: [],
   });
-  vi.spyOn(api, "loadDataSource").mockResolvedValue({ source, rows });
+  vi.spyOn(api, "loadDataSource").mockResolvedValue({
+    source, rows, sheetName: source.sheetName, sheetNames: [source.sheetName], fields: ["ts", "deviceId", "vwc_pct"],
+  });
   vi.spyOn(api, "loadSourceEvents").mockResolvedValue({ events: [], replacements: [] });
   useApp.getState().setSelectedSource(null);
   useApp.getState().setUser({ email, idToken: "synthetic-token" });

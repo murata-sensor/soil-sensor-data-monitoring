@@ -13,6 +13,10 @@ const MEASUREMENT_FIELDS: { field: NumericField; label: string }[] = [
   { field: "ec_pore_dsm", label: "Pore EC" },
   { field: "ec_pore_coco_dsm", label: "Pore EC ココピート" },
   { field: "battery_v", label: "電池電圧" },
+  { field: "battery_pct", label: "電池残量" },
+  { field: "air_temp_c", label: "外気温" },
+  { field: "precip_1h_mm", label: "1h 降水量" },
+  { field: "sunshine_1h_h", label: "1h 日照時間" },
 ];
 
 const LONGEST_EXPECTED_GAP_MS = 7 * 86_400_000;

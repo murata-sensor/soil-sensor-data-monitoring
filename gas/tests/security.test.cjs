@@ -36,7 +36,7 @@ function proxyFixture() {
       ['other@example.test', 'admin', 'TRUE']],
     acl: [['email', 'sourceId'], ['viewer@example.test', 'allowed']],
     sources: [['sourceId', 'spreadsheetId', 'sheetName', 'headerRow', 'enabled', 'schemaType', 'notes'],
-      ['allowed', 'synthetic-book', 'measurements', 2, 'TRUE', 'mechatrax', 'internal note'],
+      ['allowed', 'synthetic-book', 'measurements', 2, 'TRUE', 'legacy-label', 'internal note'],
       ['denied', 'synthetic-book', 'private', 1, 'TRUE', 'pc-serial', 'private note']],
     theme: [['key', 'value'], ['theme', '{}']],
     layouts: [['sourceId', 'json', 'year'], ['allowed', '{"sourceId":"allowed"}', ''],
@@ -67,7 +67,10 @@ function proxyFixture() {
       base64DecodeWebSafe: (value) => Buffer.from(value, 'base64url'),
       newBlob: (value) => ({ getDataAsString: () => value.toString('utf8') }),
     },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (key) => properties[key] ?? null }) },
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: (key) => properties[key] ?? null,
+      getKeys: () => Object.keys(properties),
+    }) },
     UrlFetchApp: { fetch: (url, options) => {
       calls += 1;
       assert.equal(url, 'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=synthetic-key');
@@ -143,23 +146,23 @@ function batteryFixture(schema, header, rows) {
   };
 }
 
-test('personal notifications use each source battery metric rather than chart filters or unrelated battery columns', () => {
+test('personal notifications choose battery measurements by header without a source type', () => {
   const at = '2026-01-02 09:00:00';
   const cases = [
-    ['m5stack', ['Date', 'SerialNumber', 'Date from M5Stack', 'Battery(V)'],
+    ['wireless timestamp', ['Date', 'SerialNumber', 'Date from logger', 'Battery(V)'],
       [at, 'device-1', at, 4.83], 'V', 4.83],
-    ['m5stack', ['Date', 'SerialNumber', 'Firmware', 'Battery(V)', 'Core2 Battery(V)'],
+    ['auxiliary voltage', ['Date', 'SerialNumber', 'Firmware', 'Battery(V)', 'Logger Battery(V)'],
       [at, 'device-1', '1.0', 5.064, 4.117], 'V', 5.064],
     ['pc-serial', ['Date', 'SerialNumber', 'Battery(V)'], [at, 'device-1', 3.31], 'V', 3.31],
-    ['mechatrax', ['Date', 'SerialNumber', 'Battery残量（%）', 'Battery_voltage(mV)'],
+    ['percentage and voltage', ['Date', 'SerialNumber', 'Battery残量（%）', 'Battery_voltage(mV)'],
       [at, 'device-1', 12, 6450], '%', 12],
-    ['mechatrax', ['Date', 'SerialNumber', 'Battery_voltage(mV)'], [at, 'device-1', 6450], 'V', 6.45],
+    ['millivolts', ['Date', 'SerialNumber', 'Battery_voltage(mV)'], [at, 'device-1', 6450], 'V', 6.45],
     ['remote-ftp', ['date', 'addr', 'number', 'battery1[V]', 'battery2[V]'],
       [`${at}+09:00`, 'device-1', 1, 3.2, 2.48], 'V', 2.48],
   ];
   for (const [schema, header, row, unit, value] of cases) {
     const older = ['2026-01-01 09:00:00', ...row.slice(1, -1), 0];
-    const { read, save, check, warnings, register, push } = batteryFixture(schema, header, [row, older]);
+    const { read, save, check, warnings, register, push } = batteryFixture('', header, [row, older]);
     const result = read();
     assert.equal(result.unit, unit, schema);
     assert.deepEqual(result.devices, [{
@@ -220,7 +223,7 @@ test('soil bounds have independent overrides, warnings and push recovery', () =>
 });
 
 test('soil notifications select the general VWC and bulk EC columns without requiring a battery column', () => {
-  const { call, read, save, warnings } = batteryFixture('mechatrax',
+  const { call, read, save, warnings } = batteryFixture('',
     ['Date', 'SerialNumber', 'VWC（%）', 'VWC_coco(%)', 'EC bulk(dS/m)', 'EC_pore(dS/m)'],
     [['2026-01-02 09:00:00', 'device-1', 30, 70, 0.6, 3]]);
   assert.equal(read().available, false);
@@ -232,7 +235,7 @@ test('soil notifications select the general VWC and bulk EC columns without requ
 });
 
 test('all supported substrate, pore-water EC and soil temperature bounds notify and recover', () => {
-  const { check, data, push, read, register, save, warnings } = batteryFixture('m5stack',
+  const { check, data, push, read, register, save, warnings } = batteryFixture('',
     ['Date', 'SerialNumber', 'Temperature(degC)', 'VWC Coconut Peat(%)', 'VWC Rock Wool(%)',
       'EC pore(dS/m)', 'EC pore Coco(dS/m)'],
     [['2026-01-02 09:00:00', 'device-1', -2, 20, 40, 1, 4],
@@ -267,7 +270,7 @@ test('all supported substrate, pore-water EC and soil temperature bounds notify 
   assert.deepEqual(warnings().warnings, []);
 });
 
-test('soil conditions require a measurement column, even before a source has headers', () => {
+test('notifications require the corresponding measurement column, even before a source has headers', () => {
   const { data, read, save } = batteryFixture('remote-ftp', [], []);
   data.measurements.pop();
   const common = { deviceId: null };
@@ -275,7 +278,7 @@ test('soil conditions require a measurement column, even before a source has hea
 
   assert.deepEqual(read().conditions, []);
   assert.equal(save(-1, '°C', soil).error, 'notification_metric_unavailable');
-  assert.equal(save(2.5, 'V', common).ok, true);
+  assert.equal(save(2.5, 'V', common).error, 'notification_metric_unavailable');
 
   data.measurements.push(['date', 'addr', 'battery2', 'soil_temp[℃]']);
   assert.deepEqual(read().conditions, ['temperature-low', 'temperature-high']);
@@ -288,7 +291,7 @@ test('soil conditions require a measurement column, even before a source has hea
 });
 
 test('battery pushes retry only failed browsers and recover only on a valid measurement', () => {
-  const { check, data, push, read, register, stop, save } = batteryFixture('m5stack',
+  const { check, data, push, read, register, stop, save } = batteryFixture('',
     ['Date', 'SerialNumber', 'Battery(V)'], [['2026-01-02 09:00:00', 'device-1', 4.2]]);
   assert.equal(save(4.5).ok, true);
   assert.equal(register().ok, true);
@@ -321,7 +324,7 @@ test('battery pushes retry only failed browsers and recover only on a valid meas
 });
 
 test('one source rule covers future devices and takes effect only where there is no device override', () => {
-  const { call, setEmail, check, data, push, read, register, save, warnings } = batteryFixture('m5stack',
+  const { call, setEmail, check, data, push, read, register, save, warnings } = batteryFixture('',
     ['Date', 'SerialNumber', 'Battery(V)'], []);
   const saveAll = (threshold, unit = 'V', sourceId = 'allowed') => save(threshold, unit, { deviceId: null, sourceId });
   assert.equal(saveAll(4, 'V', 'denied').error, 'forbidden');
@@ -360,7 +363,7 @@ test('one source rule covers future devices and takes effect only where there is
 });
 
 test('inherited push transitions stay independent across devices and do not create device overrides', () => {
-  const { check, data, push, read, register, save, warnings } = batteryFixture('m5stack',
+  const { check, data, push, read, register, save, warnings } = batteryFixture('',
     ['Date', 'SerialNumber', 'Battery(V)'], [
       ['2026-01-02 09:00:00', 'device-1', 3.8],
       ['2026-01-02 09:00:00', 'device-2', 4.2],
@@ -390,7 +393,7 @@ test('inherited push transitions stay independent across devices and do not crea
 });
 
 test('push registrations and tests are account-scoped and delivery stops when access is revoked', () => {
-  const { check, setEmail, push, read, register, testPush, registry, save, warnings } = batteryFixture('m5stack',
+  const { check, setEmail, push, read, register, testPush, registry, save, warnings } = batteryFixture('',
     ['Date', 'SerialNumber', 'Battery(V)'], [['2026-01-02 09:00:00', 'device-1', 4.2]]);
   const forgedRecipient = { email: 'third-party@example.test' };
   assert.equal(save(4.5, 'V', { sourceId: 'denied' }).ok, false);
@@ -450,6 +453,61 @@ test('proxy never returns private or unknown measurement columns', () => {
   assert.deepEqual(result.values, [
     ['Date', 'SerialNumber', 'Temperature(degC)'], ['2026-01-01', 'synthetic-device', '20'],
   ]);
+});
+
+test('normalizes known measurement columns across logger formats without schemaType', () => {
+  const { call, registry, data } = proxyFixture();
+  registry.sources.forEach((row) => row.splice(5, 1));
+  assert.equal(call({ action: 'registry' }).sources[1][0], 'allowed');
+  const at = '2026-01-02T09:00:00+09:00';
+  const cases = [
+    [['EC pore coco(dS/m)', 'SerialNumber', 'Date', 'VWC coco(%)', 'VWC rock(%)', 'WiFi RSSI(dBm)',
+      'Error', 'Firmware', 'Logger Battery(V)', 'Battery(V)', 'Date from previous device'],
+    [0.087, 'device-1', at, 2.1, 4.9, -74, 0, 'private', 4.117, 5.064, 'device-time'],
+    { ec_pore_coco_dsm: '0.087', deviceId: 'device-1', ts: at, vwc_coco_pct: '2.1',
+      vwc_rock_pct: '4.9', rssi_dbm: '-74', error_flag: '0', battery_v: '5.064' }],
+    [['Date', 'SerialNumber', 'Battery_voltage(mV)', 'Battery残量（%）', '座標(latitude,longitude)',
+      'addr', 'locPrec', 'locPrec_id', 'locTemp', '外気温', '1hの日照時間'],
+    [at, 'device-2', 6450, 20, 'private', 'private-address', 12345, 'private-id', 12345, 28, 0.6],
+    { ts: at, deviceId: 'device-2', battery_v: '6.45', battery_pct: '20', air_temp_c: '28', sunshine_1h_h: '0.6' }],
+    [['Date', 'SerialNumber', 'VWC(%)', 'EC pore(dS/m)', 'Temperature(degC)'],
+    [at, 'device-3', 40, 0.23, 21],
+    { ts: at, deviceId: 'device-3', vwc_pct: '40', ec_pore_dsm: '0.23', temperature_c: '21' }],
+    [['date', 'addr', 'number', 'battery2[V]', 'battery1[V]', 'bulk_ec[dS/m]', 'vwc[%]', 'air_tmp[℃]'],
+    [at, 'device-4', '01', 2.48, 3.2, 0.474, 55.4, 25.1],
+    { ts: at, deviceId: 'device-4', sensorNumber: '01', battery_v: '2.48',
+      ec_bulk_dsm: '0.474', vwc_pct: '55.4', air_temp_c: '25.1' }],
+    [['ts', 'deviceId', 'temperature_c', 'battery_pct', 'unknown'],
+    [at, 'device-5', 22, 18, 'private'],
+    { ts: at, deviceId: 'device-5', temperature_c: '22', battery_pct: '18' }],
+  ];
+  for (const [headers, cells, expected] of cases) {
+    data.measurements = [['preamble'], headers, cells];
+    const result = call({ action: 'measurements', sourceId: 'allowed' });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.sheetNames, ['measurements']);
+    const [fields, row] = result.values;
+    assert.deepEqual(Object.fromEntries(fields.map((field, index) => [field, row[index]])), expected);
+    assert.equal(fields.length, Object.keys(expected).length);
+  }
+});
+
+test('measurement tab preference only applies to authorized tabs and reports unsupported headers', () => {
+  const { call, registry, data } = proxyFixture();
+  registry.sources[0].push('allowedSheetNames');
+  registry.sources[1].push('["history","private"]');
+  data.history = [['date', 'addr', 'vwc'], ['2026-01-01', 'device-1', 42]];
+  const measure = (preferredSheetName) => call({ action: 'measurements', sourceId: 'allowed', preferredSheetName });
+
+  assert.equal(measure('private').sheetName, 'measurements');
+  assert.deepEqual(measure('events').sheetNames, ['measurements', 'history']);
+  assert.equal(measure('history').sheetName, 'history');
+  assert.deepEqual(measure('history').values, [['ts', 'deviceId', 'vwc_pct'], ['2026-01-01', 'device-1', '42']]);
+  data.history = [['unknown'], ['not a measurement']];
+  assert.deepEqual(measure('history'), { ok: false, sheetName: 'history', sheetNames: ['measurements', 'history'],
+    error: 'measurement timestamp header not found' });
+  data.history = [['date', 'addr', 'unknown'], ['2026-01-01', 'device-1', 'not a measurement']];
+  assert.equal(measure('history').error, 'measurement metric header not found');
 });
 
 test('registry exposes only the viewer and authorized sources and layouts', () => {
@@ -531,7 +589,7 @@ test('proxy rejects duplicate source identities regardless of row order or enabl
 });
 
 test('proxy rejects missing or duplicate source and ACL security headers', () => {
-  const required = { sources: ['sourceId', 'spreadsheetId', 'sheetName', 'enabled', 'schemaType'],
+  const required = { sources: ['sourceId', 'spreadsheetId', 'sheetName', 'enabled'],
     acl: ['email', 'sourceId'] };
   for (const [sheet, fields] of Object.entries(required)) {
     for (const field of fields) {
@@ -544,7 +602,7 @@ test('proxy rejects missing or duplicate source and ACL security headers', () =>
       }
     }
   }
-  for (const field of ['headerRow', 'allowedSheetNames']) {
+  for (const field of ['headerRow', 'allowedSheetNames', 'schemaType']) {
     const { call, registry } = proxyFixture();
     if (field === 'allowedSheetNames') {
       registry.sources[0].push(field);
@@ -810,7 +868,7 @@ test('sources updates reject duplicate normalized identities without writing', (
   for (const enabled of ['TRUE', 'FALSE']) {
     const { call, state } = adminFixture();
     const rows = [['sourceId', 'spreadsheetId', 'sheetName', 'enabled', 'schemaType'],
-      ['allowed', 'synthetic-book', 'measurements', 'TRUE', 'mechatrax'],
+      ['allowed', 'synthetic-book', 'measurements', 'TRUE', 'legacy-label'],
       [' ALLOWED ', 'synthetic-book', 'private', enabled, 'pc-serial']];
     const revision = call({ action: 'getSheet', sheet: 'sources' }).revision;
     assert.equal(call({ sheet: 'sources', rows, expectedRevision: revision }).error, 'invalid_sources');
@@ -821,10 +879,10 @@ test('sources updates reject duplicate normalized identities without writing', (
 test('sources and ACL updates reject missing or duplicate security headers without writing', () => {
   const examples = {
     sources: [['sourceId', 'spreadsheetId', 'sheetName', 'enabled', 'schemaType', 'headerRow', 'allowedSheetNames'],
-      ['allowed', 'synthetic-book', 'measurements', 'TRUE', 'mechatrax', 2, '[]']],
+      ['allowed', 'synthetic-book', 'measurements', 'TRUE', 'legacy-label', 2, '[]']],
     acl: [['email', 'sourceId'], ['viewer@example.test', '*']],
   };
-  const required = { sources: ['sourceId', 'spreadsheetId', 'sheetName', 'enabled', 'schemaType'],
+  const required = { sources: ['sourceId', 'spreadsheetId', 'sheetName', 'enabled'],
     acl: ['email', 'sourceId'] };
   for (const [sheet, template] of Object.entries(examples)) {
     for (const field of template[0]) {
@@ -844,8 +902,8 @@ test('sources and ACL updates reject missing or duplicate security headers witho
 
 test('sources and ACL updates retain reordered headers, blank rows and wildcard grants', () => {
   for (const [sheet, rows] of Object.entries({
-    sources: [['enabled', 'schemaType', 'sheetName', 'spreadsheetId', 'sourceId'],
-      ['TRUE', 'mechatrax', 'measurements', 'synthetic-book', 'allowed'], ['', '', '', '', ''], ['', '', '', '', '']],
+    sources: [['enabled', 'sheetName', 'spreadsheetId', 'sourceId'],
+      ['TRUE', 'measurements', 'synthetic-book', 'allowed'], ['', '', '', ''], ['', '', '', '']],
     acl: [['sourceId', 'email', 'permission'], ['*', 'viewer@example.test', 'read'], ['', '', ''], ['', '', '']],
   })) {
     const { call } = adminFixture();
@@ -983,13 +1041,16 @@ for (const filename of ['read_proxy.gs', 'admin_api.gs']) {
   });
 }
 
-function receiverFixture({ filename = 'pc_serial_receiver.gs', failure, busy = false, onWrite, weatherLookup } = {}) {
+function receiverFixture({
+  filename = 'pc_serial_receiver.gs', failure, busy = false, onWrite, weatherLookup, properties = {}, header,
+} = {}) {
   const fixture = proxyFixture();
-  fixture.properties.INGEST_TOKEN = 'synthetic-ingest';
-  const rows = [];
+  Object.assign(fixture.properties, { INGEST_TOKEN: 'synthetic-ingest' }, properties);
+  const rows = header ? [header] : [];
   const events = [];
   let locked = false;
-  let sheetExists = false;
+  let sheetExists = Boolean(header);
+  let requestedSheet;
   let filterExists = false;
   let beforeWrite = onWrite;
   const critical = (operation, action) => {
@@ -1036,7 +1097,10 @@ function receiverFixture({ filename = 'pc_serial_receiver.gs', failure, busy = f
     }) },
     SpreadsheetApp: {
       getActiveSpreadsheet: () => critical('spreadsheet', () => ({
-        getSheetByName: () => critical('findSheet', () => sheetExists ? sheet : null),
+        getSheetByName: (name) => critical('findSheet', () => {
+          requestedSheet = name;
+          return sheetExists ? sheet : null;
+        }),
         insertSheet: () => critical('createSheet', () => { sheetExists = true; return sheet; }),
       })),
       flush: () => critical('flush'),
@@ -1046,7 +1110,7 @@ function receiverFixture({ filename = 'pc_serial_receiver.gs', failure, busy = f
   const call = (body = {}) => context.doPost({ postData: { contents: JSON.stringify({
     token: 'synthetic-ingest', serialNumber: 'synthetic-first', ...body,
   }) } });
-  return { call, rows, events, isLocked: () => locked };
+  return { call, rows, events, isLocked: () => locked, sheetName: () => requestedSheet };
 }
 
 test('PC serial concurrent requests cannot overwrite a batch and can retry after release', () => {
@@ -1094,7 +1158,8 @@ test('PC serial rejects bad input and accepts empty batches without acquiring a 
   assert.deepEqual(fixture.rows, []);
 });
 
-for (const filename of ['m5stack_receiver.gs', 'mechatrax_receiver.gs']) {
+const loggerReceivers = ['wireless_logger_receiver.gs', 'weather_logger_receiver.gs'];
+for (const filename of loggerReceivers) {
   test(filename + ' serializes sheet creation, appends and filter replacement', () => {
     let competingResult;
     const fixture = receiverFixture({ filename, onWrite: () => {
@@ -1103,7 +1168,8 @@ for (const filename of ['m5stack_receiver.gs', 'mechatrax_receiver.gs']) {
     assert.deepEqual(fixture.call(), { ok: true });
     assert.deepEqual(competingResult, { ok: false, error: 'busy' });
     assert.deepEqual(fixture.call({ serialNumber: 'synthetic-second' }), { ok: true });
-    const serialColumn = filename === 'mechatrax_receiver.gs' ? 13 : 1;
+    const serialColumn = filename === 'weather_logger_receiver.gs' ? 13 : 1;
+    assert.equal(fixture.rows[0][serialColumn + 1], 'Date from logger');
     assert.deepEqual(fixture.rows.slice(1).map((row) => row[serialColumn]),
       ['synthetic-first', 'synthetic-second']);
     for (const operation of ['createSheet', 'header', 'removeFilter']) {
@@ -1112,6 +1178,25 @@ for (const filename of ['m5stack_receiver.gs', 'mechatrax_receiver.gs']) {
     assert.equal(fixture.events.filter((event) => event === 'release').length, 2);
     assert.deepEqual(fixture.events.slice(-2), ['flush', 'release']);
     assert.equal(fixture.isLocked(), false);
+    assert.equal(fixture.sheetName(), 'soil_sensor');
+  });
+
+  test(filename + ' preserves an existing target and header after configuration migration', () => {
+    const properties = { LEGACY_TARGET_SHEET: 'history' };
+    const blocked = receiverFixture({ filename, properties });
+    assert.deepEqual(blocked.call(), { ok: false, error: 'target_sheet_migration_required' });
+    assert.deepEqual(blocked.events, []);
+    assert.deepEqual(blocked.rows, []);
+
+    const originalHeader = ['Date', 'Existing logger header'];
+    const migrated = receiverFixture({ filename, properties: { ...properties, TARGET_SHEET: 'history' }, header: originalHeader });
+    assert.deepEqual(migrated.call({ deviceTs: '2026-01-01 01:23:00' }), { ok: true });
+    assert.equal(migrated.sheetName(), 'history');
+    assert.deepEqual(migrated.rows[0], originalHeader);
+    assert.equal(migrated.rows.length, 2);
+    assert.equal(migrated.rows[1][filename === 'weather_logger_receiver.gs' ? 14 : 2], '2026-01-01 01:23:00');
+    assert(!migrated.events.includes('createSheet'));
+    assert(!migrated.events.includes('header'));
   });
 
   test(filename + ' leaves storage untouched when its lock is busy', () => {
@@ -1146,10 +1231,10 @@ for (const filename of ['m5stack_receiver.gs', 'mechatrax_receiver.gs']) {
   });
 }
 
-test('Mechatrax weather lookup stays outside the lock and remains best effort', () => {
+test('weather logger lookup stays outside the lock and remains best effort', () => {
   for (const failLookup of [false, true]) {
     let calls = 0;
-    const fixture = receiverFixture({ filename: 'mechatrax_receiver.gs', weatherLookup: () => {
+    const fixture = receiverFixture({ filename: 'weather_logger_receiver.gs', weatherLookup: () => {
       calls++;
       assert.equal(fixture.isLocked(), false);
       if (failLookup) throw new Error('synthetic weather failure');
@@ -1162,7 +1247,7 @@ test('Mechatrax weather lookup stays outside the lock and remains best effort', 
   }
 });
 
-for (const filename of ['m5stack_receiver.gs', 'mechatrax_receiver.gs', 'pc_serial_receiver.gs']) {
+for (const filename of [...loggerReceivers, 'pc_serial_receiver.gs']) {
   test(filename + ' rejects missing tokens and writes strings literally', () => {
     const fixture = proxyFixture();
     fixture.properties.INGEST_TOKEN = 'synthetic-ingest';

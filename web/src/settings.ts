@@ -34,15 +34,13 @@ export interface DeviceColorMap {
   [deviceId: string]: string;
 }
 
-export type FtpSheetName = string;
-
 export interface LayoutPreset {
   id: string;
   name: string;
   createdAt: string; // ISO string
   layout: LayoutItem[] | null;
   sourceId: string | null;
-  ftpSheetName: FtpSheetName;
+  sheetName: string | null;
   substrateTypes: Record<string, SubstrateType>;
   dateRange: DateRange;
   panelSettings: Record<string, PanelSettings>;
@@ -52,14 +50,14 @@ export interface LayoutPreset {
 export interface UserSettings {
   dateRange: DateRange;
   panelSettings: Record<string, PanelSettings>; // keyed by panel id
-  /** Grid layout per source id. A missing entry means "use the schema default". */
+  /** Grid layout per source id. A missing entry means "use the default layout". */
   layoutsBySource: Record<string, LayoutItem[]>;
   /** Inactive layouts for each source and substrate. */
   layoutsBySubstrate: Record<string, Partial<Record<SubstrateType, LayoutItem[]>>>;
   deviceColors: DeviceColorMap;
   deviceNamesBySource: Record<string, Record<string, string>>;
   hiddenDevicesBySource: Record<string, Record<string, boolean>>;
-  ftpSheetName: FtpSheetName;
+  sheetName: string | null;
   showAirTemperature: boolean;
   showPrecipitation: boolean;
   showSunshine: boolean;
@@ -108,7 +106,7 @@ function createDefaultSettings(): UserSettings {
     deviceColors: {},
     deviceNamesBySource: {},
     hiddenDevicesBySource: {},
-    ftpSheetName: "sensor_raw",
+    sheetName: null,
     showAirTemperature: false,
     showPrecipitation: false,
     showSunshine: false,
@@ -216,7 +214,8 @@ function readDisplaySettings(value: Record<string, unknown>) {
     panelSettings: readMap(value.panelSettings, readPanelSettings),
     deviceColors: readMap(value.deviceColors, readString),
     substrateTypes: readMap(value.substrateTypes, readSubstrate),
-    ftpSheetName: isNonEmptyString(value.ftpSheetName) ? value.ftpSheetName : "sensor_raw",
+    sheetName: isNonEmptyString(value.sheetName) ? value.sheetName
+      : value.sheetName === null || !isNonEmptyString(value.ftpSheetName) ? null : value.ftpSheetName,
   };
 }
 
