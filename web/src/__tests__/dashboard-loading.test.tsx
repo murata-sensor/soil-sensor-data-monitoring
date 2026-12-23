@@ -317,6 +317,59 @@ describe("dashboard loading without redundant source reads", () => {
     expect(screen.getAllByRole("region", { name: "バッテリー警告" })).toHaveLength(1);
   });
 
+  it("offers a voltage threshold without carrying over the saved percentage for a device", async () => {
+    const { view, registry } = fixture();
+    registry.batteryMonitoring = true;
+    vi.spyOn(auth, "getValidIdToken").mockResolvedValue("refreshed-token");
+    const saves: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, options: RequestInit) => {
+      const request = JSON.parse(String(options.body));
+      switch (request.action) {
+        case "batteryNotifications":
+          return Response.json({
+            ok: true, unit: "V", suggestedThreshold: null, defaultRule: null, pushAvailable: false,
+            batteryOptions: [{ unit: "V", suggestedThreshold: null }, { unit: "%", suggestedThreshold: 20 }],
+            devices: [{
+              deviceId: "logger-01", value: 4.2, measuredAt: "2026-01-02T00:00:00Z",
+              batteryValues: { V: 4.2, "%": 18 },
+              subscription: { unit: "%", threshold: 20, lastSentAt: null, failed: false },
+            }],
+          });
+        case "batteryWarnings":
+          return Response.json({ ok: true, warnings: [] });
+        case "saveBatteryNotification":
+          saves.push(request);
+          return Response.json({
+            ok: true, subscription: { unit: request.unit, threshold: request.threshold, lastSentAt: null, failed: false },
+          });
+        default:
+          throw new Error("Unexpected notification request");
+      }
+    }));
+
+    const screen = view();
+    await settled();
+    fireEvent.click(screen.getByRole("button", { name: "通知設定" }));
+    const panel = within(screen.getByRole("region", { name: /^バッテリー通知設定/ }));
+    const metric = await panel.findByRole("combobox", { name: "バッテリーの測定項目" });
+    expect(metric).toHaveValue("V");
+    expect(panel.getByRole("spinbutton", { name: "通知しきい値 (V)" })).toHaveValue(null);
+
+    fireEvent.change(panel.getByRole("combobox", { name: "対象機器" }), { target: { value: "logger-01" } });
+    expect(metric).toHaveValue("%");
+    expect(panel.getByRole("spinbutton", { name: "通知しきい値 (%)" })).toHaveValue(20);
+    expect(panel.getByText(/^最新の電池残量/)).toHaveTextContent("18 %");
+
+    fireEvent.change(metric, { target: { value: "V" } });
+    const threshold = panel.getByRole("spinbutton", { name: "通知しきい値 (V)" });
+    expect(threshold).toHaveValue(null);
+    expect(panel.getByText(/^最新の電池電圧/)).toHaveTextContent("4.2 V");
+    fireEvent.change(threshold, { target: { value: "4.5" } });
+    fireEvent.click(panel.getByRole("button", { name: "しきい値を保存" }));
+    expect(await panel.findByText("しきい値を保存しました。")).toBeInTheDocument();
+    expect(saves).toEqual([expect.objectContaining({ deviceId: "logger-01", unit: "V", threshold: 4.5 })]);
+  });
+
   it("saves a Bulk EC upper bound and shows the matching soil warning", async () => {
     const { view, registry } = fixture();
     registry.batteryMonitoring = true;

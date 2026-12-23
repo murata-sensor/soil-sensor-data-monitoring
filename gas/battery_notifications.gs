@@ -8,6 +8,7 @@ const BATTERY_SOURCE_STATE_PREFIX = 'battery-source-state:';
 const BATTERY_PUSH_PREFIX = 'battery-push:';
 const BATTERY_MAX_BROWSERS = 10;
 const BATTERY_TEST_INTERVAL_MS = 60 * 1000;
+const BATTERY_NOTIFICATION_UNITS = ['V', '%'];
 const SOIL_NOTIFICATION_CONDITIONS = [
   'vwc-low', 'vwc-high', 'ec-low', 'ec-high',
   'vwc-coco-low', 'vwc-coco-high', 'vwc-rock-low', 'vwc-rock-high',
@@ -28,8 +29,9 @@ function _notificationOutside(value, threshold, condition) {
   return condition?.endsWith('-high') ? value > threshold : value < threshold;
 }
 
-function _notificationMetric(condition) {
-  return condition ? condition.replace(/-(?:low|high)$/, '') : 'battery';
+function _notificationMetric(condition, unit) {
+  if (condition) return condition.replace(/-(?:low|high)$/, '');
+  return unit === '%' ? 'battery-percent' : 'battery-voltage';
 }
 
 function _notificationUnit(metric) {
@@ -79,14 +81,13 @@ function _batteryReadings(src) {
   const columns = _proxyMeasurementColumns(headers);
   // A fallback gateway voltage can be plotted but must not trigger sensor battery warnings.
   const voltage = columns.battery_v && !/^battery1(?:\[V\])?$/.test(columns.battery_v.name) ? columns.battery_v : undefined;
-  const battery = columns.battery_pct ?? voltage;
   const reading = (column, unit, suggestedThreshold = null, allowNegative = false) => ({
     index: column?.index ?? -1, divisor: column?.divisor ?? 1, unit, suggestedThreshold, allowNegative,
     devices: new Map(), available: column !== undefined,
   });
   const metrics = {
-    battery: reading(battery, columns.battery_pct ? '%' : 'V',
-      columns.battery_pct ? 20 : /^battery2(?:\[V\])?$/.test(voltage?.name ?? '') ? 2.5 : null),
+    'battery-voltage': reading(voltage, 'V', /^battery2(?:\[V\])?$/.test(voltage?.name ?? '') ? 2.5 : null),
+    'battery-percent': reading(columns.battery_pct, '%', 20),
     vwc: reading(columns.vwc_pct, '%'),
     ec: reading(columns.ec_bulk_dsm, 'dS/m'),
     'vwc-coco': reading(columns.vwc_coco_pct, '%'),
@@ -167,10 +168,12 @@ function _handleBatteryNotification(ss, email, src, body) {
       const defaultRule = entries[keys.sourceKey] ? JSON.parse(entries[keys.sourceKey]) : null;
       if (!saved.size && !defaultRule) continue;
       if (!metrics) metrics = _batteryReadings(src);
-      const readings = metrics[_notificationMetric(ruleCondition)];
-      for (const [deviceId, reading] of readings.devices) {
+      for (const deviceId of metrics[_notificationMetric(ruleCondition)].devices.keys()) {
         const setting = saved.get(deviceId) ?? defaultRule;
-        if (reading.value !== null && setting?.unit === readings.unit
+        if (!setting) continue;
+        const readings = metrics[_notificationMetric(ruleCondition, setting.unit)];
+        const reading = readings.devices.get(deviceId);
+        if (reading && reading.value !== null && setting.unit === readings.unit
             && _notificationOutside(reading.value, setting.threshold, ruleCondition)) {
           warnings.push({ deviceId, value: reading.value, unit: setting.unit, threshold: setting.threshold,
             ...(ruleCondition ? { condition: ruleCondition } : {}),
@@ -186,11 +189,18 @@ function _handleBatteryNotification(ss, email, src, body) {
     const saved = _batterySavedSettings(entries, prefix);
     const defaultRule = entries[sourceKey] ? JSON.parse(entries[sourceKey]) : null;
     const metrics = _batteryReadings(src);
-    const readings = metrics[_notificationMetric(condition)];
+    const batteryOptions = condition ? [] : BATTERY_NOTIFICATION_UNITS.flatMap((unit) => {
+      const metric = metrics[_notificationMetric(undefined, unit)];
+      return metric.available ? [{ unit, suggestedThreshold: metric.suggestedThreshold }] : [];
+    });
+    const selected = batteryOptions.find(({ unit }) => unit === defaultRule?.unit) ?? batteryOptions[0];
+    const readings = metrics[_notificationMetric(condition, selected?.unit)];
+    const canChooseUnit = batteryOptions.length > 1;
     const ids = [...new Set([...readings.devices.keys(), ...saved.keys()])].sort();
     return {
       ok: true, unit: readings.unit, suggestedThreshold: readings.suggestedThreshold,
       available: readings.available,
+      ...(canChooseUnit ? { batteryOptions } : {}),
       conditions: SOIL_NOTIFICATION_CONDITIONS.filter((item) => {
         const keys = _notificationPrefixes(scope, item);
         return metrics[_notificationMetric(item)].available || Boolean(entries[keys.sourceKey])
@@ -205,6 +215,8 @@ function _handleBatteryNotification(ss, email, src, body) {
         return {
           deviceId, value: reading?.value ?? null,
           measuredAt: reading ? new Date(reading.time).toISOString() : null,
+          ...(canChooseUnit ? { batteryValues: Object.fromEntries(batteryOptions.map(({ unit }) =>
+            [unit, metrics[_notificationMetric(undefined, unit)].devices.get(deviceId)?.value ?? null])) } : {}),
           subscription, ...(state ? { inheritedDelivery: _batteryPublicDelivery(state) } : {}),
         };
       }),
@@ -234,18 +246,23 @@ function _handleBatteryNotification(ss, email, src, body) {
       }
       return { ok: true, subscription: null };
     }
-    const metric = _notificationMetric(condition);
+    const metric = _notificationMetric(condition, unit);
     const expectedUnit = condition ? _notificationUnit(metric) : null;
     if (condition && unit !== expectedUnit) return { ok: false, error: 'notification_unit_changed' };
     if (typeof threshold !== 'number' || !Number.isFinite(threshold)
         || (condition ? (metric !== 'temperature' && threshold < 0) : threshold <= 0)
-        || (!condition && !['V', '%'].includes(unit))
+        || (!condition && !BATTERY_NOTIFICATION_UNITS.includes(unit))
         || (unit === '%' && threshold > 100)) {
       return { ok: false, error: 'notification_invalid_threshold' };
     }
     const currentSource = _proxyFindSource(ss, src.sourceId, sourceRows);
-    const readings = _batteryReadings(currentSource)[_notificationMetric(condition)];
-    if (!readings.available) return { ok: false, error: 'notification_metric_unavailable' };
+    const metrics = _batteryReadings(currentSource);
+    const readings = metrics[metric];
+    if (!readings.available) {
+      const hasOtherBatteryUnit = !condition && BATTERY_NOTIFICATION_UNITS.some((item) =>
+        metrics[_notificationMetric(undefined, item)].available);
+      return { ok: false, error: hasOtherBatteryUnit ? 'notification_unit_changed' : 'notification_metric_unavailable' };
+    }
     if (unit !== readings.unit) return { ok: false, error: 'notification_unit_changed' };
     if (!allDevices && !readings.devices.has(deviceId)) return { ok: false, error: 'notification_unknown_device' };
     const raw = properties.getProperty(key);
@@ -342,7 +359,7 @@ function processBatteryNotifications() {
         const src = _proxyFindSource(ss, sub.sourceId, sources);
         if (!src || !_proxyAuthorize(ss, sub.email, sub.sourceId, sources)) continue;
         if (!readingsBySource.has(sub.sourceId)) readingsBySource.set(sub.sourceId, _batteryReadings(src));
-        const { unit, devices, available } = readingsBySource.get(sub.sourceId)[_notificationMetric(sub.condition)];
+        const { unit, devices, available } = readingsBySource.get(sub.sourceId)[_notificationMetric(sub.condition, sub.unit)];
         if (!available) continue;
         if (unit !== sub.unit) continue;
         if (!key.startsWith(BATTERY_SOURCE_RULE_PREFIX)) {

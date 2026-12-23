@@ -154,8 +154,8 @@ test('personal notifications choose battery measurements by header without a sou
     ['auxiliary voltage', ['Date', 'SerialNumber', 'Firmware', 'Battery(V)', 'Logger Battery(V)'],
       [at, 'device-1', '1.0', 5.064, 4.117], 'V', 5.064],
     ['pc-serial', ['Date', 'SerialNumber', 'Battery(V)'], [at, 'device-1', 3.31], 'V', 3.31],
-    ['percentage and voltage', ['Date', 'SerialNumber', 'Battery残量（%）', 'Battery_voltage(mV)'],
-      [at, 'device-1', 12, 6450], '%', 12],
+    ['percentage only', ['Date', 'SerialNumber', 'Battery残量（%）'],
+      [at, 'device-1', 12], '%', 12],
     ['millivolts', ['Date', 'SerialNumber', 'Battery_voltage(mV)'], [at, 'device-1', 6450], 'V', 6.45],
     ['remote-ftp', ['date', 'addr', 'number', 'battery1[V]', 'battery2[V]'],
       [`${at}+09:00`, 'device-1', 1, 3.2, 2.48], 'V', 2.48],
@@ -181,6 +181,42 @@ test('personal notifications choose battery measurements by header without a sou
     assert.equal(push.sent.length, 1, schema);
     assert.deepEqual(push.sent[0].data, { browserId: BROWSER_ONE, kind: 'low' }, schema);
   }
+});
+
+test('mixed battery columns offer volts by default and evaluate each saved rule in its own unit', () => {
+  const at = '2026-01-02 09:00:00';
+  const { check, data, push, read, register, save, warnings } = batteryFixture('',
+    ['Date', 'SerialNumber', 'Battery残量（%）', 'Battery_voltage(mV)'], [
+      [at, 'device-1', 15, 4800],
+      [at, 'device-2', 40, 3600],
+      [at, 'device-3', 2, ''],
+    ]);
+
+  const unset = read();
+  assert.equal(unset.unit, 'V');
+  assert.equal(unset.suggestedThreshold, null);
+  assert.equal(unset.devices[0].value, 4.8);
+  assert.deepEqual(unset.batteryOptions, [{ unit: 'V', suggestedThreshold: null }, { unit: '%', suggestedThreshold: 20 }]);
+  assert.deepEqual(unset.devices.map(({ batteryValues }) => batteryValues),
+    [{ V: 4.8, '%': 15 }, { V: 3.6, '%': 40 }, { V: null, '%': 2 }]);
+
+  assert.equal(save(20, '%', { deviceId: null }).ok, true);
+  assert.equal(save(4, 'V', { deviceId: 'device-2' }).ok, true);
+  assert.equal(save(4, 'V', { deviceId: 'device-3' }).ok, true);
+  const saved = read();
+  assert.deepEqual(saved.defaultRule, { unit: '%', threshold: 20 });
+  assert.equal(saved.unit, '%');
+  assert.equal(saved.devices[0].value, 15);
+  const warned = () => warnings().warnings.map(({ deviceId, value, unit, threshold }) => [deviceId, value, unit, threshold]);
+  assert.deepEqual(warned(), [['device-1', 15, '%', 20], ['device-2', 3.6, 'V', 4]]);
+
+  assert.equal(register().ok, true);
+  check();
+  assert.deepEqual(push.sent.map(({ data }) => data.kind), ['low', 'low']);
+  data.measurements.push(['2026-01-02 09:01:00', 'device-2', 10, 4200]);
+  check();
+  assert.deepEqual(warned(), [['device-1', 15, '%', 20]]);
+  assert.deepEqual(push.sent.map(({ data }) => data.kind), ['low', 'low', 'recovered']);
 });
 
 test('soil bounds have independent overrides, warnings and push recovery', () => {

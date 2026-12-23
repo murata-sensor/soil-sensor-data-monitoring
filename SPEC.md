@@ -503,7 +503,8 @@ Firebase のログイン成功・認証ユーザー作成とは別で、未登�
 閲覧者がダッシュボードの「通知設定」で、自分の閲覧権限があるデータソースごとに共通のしきい値を登録・解除できる。
 共通しきい値は現在および後から測定記録が入る機器に適用する。既存の個別設定を残し、共通しきい値より優先する。
 個別設定を解除した機器は共通しきい値に戻り、共通しきい値がなければ監視対象外になる。
-しきい値と現在の測定単位が一致しない場合は比較しない。
+バッテリー電圧（V）と残量（%）がある場合は、通知設定で使用する測定項目を選ぶ。新規設定は電圧を初期表示し、保存済みの条件は元の単位で評価する。
+しきい値は設定と同じ単位の測定値だけと比較する。電圧と残量の相互換算や、値が空欄の場合の別単位での代用はしない。
 通知に使う列と単位は閲覧 Proxy と同じヘッダー判定を使う。列が無い項目のしきい値は設定できない。
 最新の測定値が下限未満または上限超過の機器は、プッシュの利用有無にかかわらず、データソースの画面上部に表示する。しきい値と等しい値は範囲内とする。
 バッテリーは下限のみ、各 VWC（一般土壌・ココピート・ロックウール）、EC（Bulk・間隙水・ココピート間隙水）、土壌温度は上限・下限を独立して設定する。条件ごとに共通設定と個別設定を適用する。
@@ -515,7 +516,7 @@ FCM に渡す通知データにはメールアドレス、機器名、測定値�
 | データソース | 機器識別子 | 対象の計測列 |
 | --- | --- | --- |
 | 無線ロガー / PC シリアル | `SerialNumber` | Battery: `Battery(V)`、VWC: `VWC(%)` / `VWC Coconut Peat(%)` / `VWC Rock Wool(%)`、EC: `EC bulk(dS/m)` / `EC pore(dS/m)` / `EC pore Coco(dS/m)`、土壌温度: `Temperature(degC)` |
-| 気象データ付きロガー | `SerialNumber` | Battery: 残量（%）を優先し、なければ `Battery_voltage(mV)` を V に換算。VWC: `VWC(%)` / `VWC_coco(%)` / `VWC_rock(%)`、EC: `EC bulk(dS/m)` / `EC_pore(dS/m)` / `EC_porecoco(dS/m)`、土壌温度: `Temperature(degC)` |
+| 気象データ付きロガー | `SerialNumber` | Battery: 残量（%）または `Battery_voltage(mV)` を V に換算した値。しきい値と同じ単位の列を使う。VWC: `VWC(%)` / `VWC_coco(%)` / `VWC_rock(%)`、EC: `EC bulk(dS/m)` / `EC_pore(dS/m)` / `EC_porecoco(dS/m)`、土壌温度: `Temperature(degC)` |
 | FTP | `addr` | Battery: `battery2` または `battery2[V]`、VWC: `vwc` / `vwc_coco` / `vwc_rock`、EC: `bulk_ec` / `pore_ec` / `pore_ec_coco`、土壌温度: `soil_temp`（各単位付き列名も可） |
 
 `processBatteryNotifications` は登録した通常の記録タブの最新測定を定期判定し、条件に該当したときと、その条件の範囲内に復旧したときに通知する。

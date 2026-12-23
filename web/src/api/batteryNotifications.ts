@@ -2,7 +2,8 @@ import { getValidIdToken } from "../auth/google";
 import { requireProxyUrl } from "../releaseConfig";
 import { isRecord } from "../configValidation";
 
-export type BatteryUnit = "V" | "%" | "dS/m" | "°C";
+export type BatteryMeasurementUnit = "V" | "%";
+export type BatteryUnit = BatteryMeasurementUnit | "dS/m" | "°C";
 
 export const soilConditions = {
   "vwc-low": { metric: "VWC（一般土壌）", limit: "下限" },
@@ -40,6 +41,7 @@ export interface BatteryDevice {
   measuredAt: string | null;
   subscription: BatterySubscription | null;
   inheritedDelivery?: BatteryDelivery;
+  batteryValues?: Record<BatteryMeasurementUnit, number | null>;
 }
 
 export interface BatteryWarning {
@@ -51,6 +53,11 @@ export interface BatteryWarning {
   condition?: SoilCondition;
 }
 
+interface BatteryOption {
+  unit: BatteryMeasurementUnit;
+  suggestedThreshold: number | null;
+}
+
 interface BatteryNotifications {
   unit: BatteryUnit;
   suggestedThreshold: number | null;
@@ -59,6 +66,7 @@ interface BatteryNotifications {
   pushAvailable: boolean;
   available: boolean;
   conditions?: SoilCondition[];
+  batteryOptions?: BatteryOption[];
 }
 
 type Request =
@@ -68,8 +76,12 @@ type Request =
   | { action: "registerBatteryPush"; browserId: string; installationId: string }
   | { action: "unregisterBatteryPush" | "testBatteryPush"; browserId: string };
 
+function isBatteryMeasurementUnit(value: unknown): value is BatteryMeasurementUnit {
+  return value === "V" || value === "%";
+}
+
 function isUnit(value: unknown): value is BatteryUnit {
-  return value === "V" || value === "%" || value === "dS/m" || value === "°C";
+  return isBatteryMeasurementUnit(value) || value === "dS/m" || value === "°C";
 }
 
 export function isSoilCondition(value: unknown): value is SoilCondition {
@@ -96,10 +108,21 @@ function isSubscription(value: unknown): value is BatterySubscription | null {
   return value === null || (isRule(value) && isDelivery(value));
 }
 
+function isBatteryValues(value: unknown): value is Record<BatteryMeasurementUnit, number | null> {
+  return isRecord(value) && (value.V === null || isFiniteNumber(value.V))
+    && (value["%"] === null || isFiniteNumber(value["%"]));
+}
+
+function isBatteryOption(value: unknown): value is BatteryOption {
+  return isRecord(value) && isBatteryMeasurementUnit(value.unit)
+    && (value.suggestedThreshold === null || isFiniteNumber(value.suggestedThreshold));
+}
+
 function isDevice(value: unknown): value is BatteryDevice {
   return isRecord(value) && typeof value.deviceId === "string"
     && (value.value === null || isFiniteNumber(value.value)) && isTimestamp(value.measuredAt)
     && isSubscription(value.subscription)
+    && (value.batteryValues === undefined || isBatteryValues(value.batteryValues))
     && (value.inheritedDelivery === undefined || isDelivery(value.inheritedDelivery));
 }
 
@@ -153,12 +176,17 @@ export async function loadBatteryNotifications(
       || !Array.isArray(result.devices) || !result.devices.every(isDevice)
       || typeof result.pushAvailable !== "boolean"
       || (result.available !== undefined && typeof result.available !== "boolean")
-      || (result.conditions !== undefined && (!Array.isArray(result.conditions) || !result.conditions.every(isSoilCondition)))) {
+      || (result.conditions !== undefined && (!Array.isArray(result.conditions) || !result.conditions.every(isSoilCondition)))
+      || (result.batteryOptions !== undefined && (!Array.isArray(result.batteryOptions)
+        || result.batteryOptions.length !== 2 || !result.batteryOptions.every(isBatteryOption)
+        || result.batteryOptions[0].unit === result.batteryOptions[1].unit
+        || !result.batteryOptions.some((option) => option.unit === result.unit)
+        || !result.devices.every((device) => device.batteryValues !== undefined)))) {
     throw new Error("通知設定を読み込めませんでした。通知サービスの設定を確認してください。");
   }
   return { unit: result.unit, suggestedThreshold: result.suggestedThreshold, defaultRule: result.defaultRule,
     devices: result.devices, pushAvailable: result.pushAvailable, available: result.available ?? true,
-    conditions: result.conditions };
+    conditions: result.conditions, batteryOptions: result.batteryOptions };
 }
 
 export async function loadBatteryWarnings(
@@ -176,7 +204,8 @@ export async function saveBatteryNotification(
   condition?: SoilCondition,
 ): Promise<BatterySubscription | null> {
   const result = await request(sourceId, idToken, { action: "saveBatteryNotification", deviceId, unit, threshold, condition });
-  if (!isSubscription(result.subscription) || (threshold === null) !== (result.subscription === null)) {
+  if (!isSubscription(result.subscription) || (threshold === null) !== (result.subscription === null)
+    || (result.subscription && result.subscription.unit !== unit)) {
     throw new Error("通知設定の保存結果を確認できませんでした。設定を開き直して確認してください。");
   }
   return result.subscription;
